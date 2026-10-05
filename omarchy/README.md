@@ -55,14 +55,16 @@ a plain prompt. `find_activate` checks `<repo>/venv` and `<repo>/.venv`
 first, then falls back to the same two names directly under `REPO_ROOT`
 (`~/Work/venv`) -- a venv doesn't have to live inside each repo.
 
-Apple Music, GitHub, Slack, and the local dev server (the "Django Dev"
-Omarchy web app) are **not** part of any repo's 3 workspaces — they're shared
-across every repo, pinned to fixed workspace IDs (7, 8, 9, 10 respectively)
-so they're always in the same place, launched/focused (never duplicated)
-every time `open` runs. They never carry a `trmrdev:` title, so `pack`'s
-window-matching loop (which matches on that prefix) never touches them
-directly while another repo is still open — `pack` on one of two open repos
-only closes that repo's own windows.
+GitHub, Slack, and the local dev server (the "Django Dev" Omarchy web app)
+are **not** part of any repo's 3 workspaces — they're shared across every
+repo, pinned to fixed workspace IDs (8, 9, 10 respectively) so they're always
+in the same place, launched/focused (never duplicated) every time `open`
+runs. They never carry a `trmrdev:` title, so `pack`'s window-matching loop
+(which matches on that prefix) never touches them directly while another repo
+is still open — `pack` on one of two open repos only closes that repo's own
+windows. Workspace 7 held an Apple Music web app until it was dropped as a
+luxury; the remaining three kept their IDs rather than shifting down, so 7 is
+now simply empty.
 
 Packing up the **last** open repo also closes the shared apps: `pack_repo`
 checks `open_repo_names()` against every repo *other* than the one being
