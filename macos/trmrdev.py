@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pwd
 import shlex
 import shutil
 import signal
@@ -185,12 +186,31 @@ def pick_repo() -> Path:
 
 # ------------------------------------------------------------------- probes
 
+# venv ships one activate script per shell family; plain `activate` is the
+# POSIX one (bash, zsh) and is a syntax error in fish or csh.
+ACTIVATE_SUFFIX = {"fish": ".fish", "csh": ".csh", "tcsh": ".csh"}
+
+
+def login_shell() -> str:
+    """The shell a pane runs. Ghostty starts the account's login shell when
+    its config sets no `command`, so read that — not $SHELL, which is whatever
+    the process calling trmrdev happened to inherit."""
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_shell).name
+    except KeyError:
+        return Path(os.environ.get("SHELL", "")).name
+
+
 def find_activate(repo: Path) -> "Path | None":
     """Both venv conventions live under ~/dev: `.venv/` (xenocrates, sitedump)
-    and `venv/` (eninesites, zeus)."""
-    for candidate in (repo / ".venv/bin/activate", repo / "venv/bin/activate"):
-        if candidate.is_file():
-            return candidate
+    and `venv/` (eninesites, zeus). Within one, the activate script matching
+    the pane's shell wins, falling back to the POSIX one."""
+    suffix = ACTIVATE_SUFFIX.get(login_shell(), "")
+    for venv in (repo / ".venv", repo / "venv"):
+        for name in dict.fromkeys(("activate" + suffix, "activate")):
+            candidate = venv / "bin" / name
+            if candidate.is_file():
+                return candidate
     return None
 
 

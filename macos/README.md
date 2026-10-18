@@ -89,6 +89,8 @@ if it is missing.
 - Your repos live in `~/dev`. Each workspace is one directory under it.
 - A repo's virtualenv is `venv/` or `.venv/` at its root, and is *activated*,
   never created — so each repo keeps the interpreter it was built with.
+  The activate script matches your login shell: `activate.fish` under fish,
+  `activate.csh` under csh/tcsh, plain `activate` under bash or zsh.
 - `manage.py` sits at the repo root or one level down. Found, it becomes the
   runserver pane; absent, that pane is just a shell.
 - nvim has a config providing a file tree. If `~/.config/nvim` is missing,

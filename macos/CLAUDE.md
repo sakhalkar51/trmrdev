@@ -98,7 +98,8 @@ escape, then `clear` (with `\033[3J` to take the scrollback) before the program,
 so the pane opens on its program rather than on the typed plumbing.
 
 Repo shape is probed, not configured: `find_activate` accepts `venv/` or
-`.venv/`, `find_manage` looks for `manage.py` at the root or one level down. A
+`.venv/` and picks the activate script for the login shell (`activate.fish`
+under fish, `activate.csh` under csh/tcsh, plain `activate` otherwise), `find_manage` looks for `manage.py` at the root or one level down. A
 missing `manage.py` degrades the server pane to a plain shell rather than
 failing.
 
