@@ -108,7 +108,11 @@ def build_ghostty_cmd(title: str, cwd: Path, inner_command: str | None) -> str:
     if inner_command:
         # Drop back to an interactive shell after the command exits/is
         # interrupted, so the window doesn't just close under you.
-        argv += ["-e", "zsh", "-c", f"{inner_command}; exec zsh"]
+        # Use the login shell rather than hardcoding zsh (the macOS version's
+        # shell): Omarchy ships bash and no zsh, and Ghostty fails with
+        # "Requested executable not found" if the -e program is missing.
+        shell = os.environ.get("SHELL") or "bash"
+        argv += ["-e", shell, "-c", f"{inner_command}; exec {shlex.quote(shell)}"]
     return shlex.join(argv)
 
 
