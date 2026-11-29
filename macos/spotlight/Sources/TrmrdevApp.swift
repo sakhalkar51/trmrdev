@@ -229,6 +229,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PickerController.shared.onClose = { AppState.quitWhenIdle() }
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        PickerController.shared.appResigned()
+    }
+
     @objc func openApplication(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         // Give an intent that launched the app a moment to claim the picker
         // with its own scope first.

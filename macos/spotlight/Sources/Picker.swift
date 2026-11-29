@@ -1,10 +1,15 @@
 // The picker: a Spotlight-style Liquid Glass panel, keyboard only.
 //
-//   type      filters the repos
-//   ↑ ↓       move
-//   Return    choose: a closed repo is set up; an open or suspended one
-//             shows its actions (set up again, suspend, kill)
-//   Esc       back from the actions, else close
+//   type            filters the repos
+//   ↑ ↓, Tab ⇧Tab   move; Page Up / Page Down jump
+//   Return          choose: a closed repo is set up; an open or suspended
+//                   one shows its actions (set up again, suspend, kill)
+//   Esc             back from the actions; on the repos, clear the search,
+//                   then close
+//   ⌘W ⌘Q ⌘.        close
+//
+// Every key works at every step: the search field has focus on the repos,
+// the panel itself on the actions, and both route keys to the same model.
 //
 // Opened two ways: by opening the app (every repo, then its actions), and by
 // a Spotlight Tab action that came without a repo (only the repos that action
@@ -152,16 +157,24 @@ final class PickerModel: ObservableObject {
         }
     }
 
-    /// Esc: back from the actions to the repos, else close.
+    /// Esc: back from the actions to the repos; on the repos, clear the
+    /// search first, then close.
     func back() {
         guard busy == nil else { return }
         if case .actions = stage {
             stage = .repos
             selection = 0
             failure = nil
+        } else if !query.isEmpty {
+            query = ""
         } else {
             onDone()
         }
+    }
+
+    func close() {
+        guard busy == nil else { return }
+        onDone()
     }
 
     func run(_ action: WorkspaceAction, on repo: Repo) {
@@ -185,7 +198,9 @@ final class PickerModel: ObservableObject {
 
 struct PickerView: View {
     @ObservedObject var model: PickerModel
-    @FocusState private var searchFocused: Bool
+
+    private enum Focus { case search, panel }
+    @FocusState private var focus: Focus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -202,14 +217,42 @@ struct PickerView: View {
             }
         }
         .frame(width: 620)
-        .onAppear { searchFocused = true }
+        // The panel itself takes focus when there is no search field, so the
+        // keys reach the model at every step.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focus, equals: .panel)
+        .onKeyPress(phases: .down) { press in handle(press) }
+        .onAppear { focus = .search }
+        .onChange(of: model.stage) {
+            focus = model.stage == .repos ? .search : .panel
+        }
+    }
+
+    /// One place for every key, whichever view has focus.
+    private func handle(_ press: KeyPress) -> KeyPress.Result {
+        if press.modifiers.contains(.command) {
+            if ["w", "q", "."].contains(press.characters) { model.close(); return .handled }
+            return .ignored
+        }
+        switch press.key {
+        case .upArrow: model.move(-1)
+        case .downArrow: model.move(1)
+        case .tab: model.move(press.modifiers.contains(.shift) ? -1 : 1)
+        case .pageUp: model.move(-6)
+        case .pageDown: model.move(6)
+        case .return: model.choose()
+        case .escape: model.back()
+        default: return .ignored
+        }
+        return .handled
     }
 
     private var header: some View {
         HStack(spacing: 12) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 34, height: 34)
+                .frame(width: 28, height: 28)
             if case .actions = model.stage {
                 Text(model.prompt)
                     .font(.title2.weight(.medium))
@@ -218,7 +261,10 @@ struct PickerView: View {
                 TextField(model.prompt, text: $model.query)
                     .textFieldStyle(.plain)
                     .font(.title2)
-                    .focused($searchFocused)
+                    .focused($focus, equals: .search)
+                    // The field would take these itself (cursor moves, focus
+                    // change, end editing); they belong to the list.
+                    .onKeyPress(phases: .down) { press in handle(press) }
                     .onChange(of: model.query) { model.queryChanged() }
             }
             if let busy = model.busy {
@@ -226,13 +272,9 @@ struct PickerView: View {
                 Text(busy).font(.callout).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        // Keys are taken at the panel's top, so they work in both stages.
-        .onKeyPress(.upArrow) { model.move(-1); return .handled }
-        .onKeyPress(.downArrow) { model.move(1); return .handled }
-        .onKeyPress(.return) { model.choose(); return .handled }
-        .onKeyPress(.escape) { model.back(); return .handled }
+        .padding(.leading, titleBarLeading)
+        .padding(.trailing, 18)
+        .frame(height: titleBarHeight)
     }
 
     private var list: some View {
@@ -328,11 +370,19 @@ struct ActionRow: View {
 
 // MARK: - Window
 
-/// A titled panel with its chrome hidden, so it can take key focus for
-/// typing, while the whole of it is a Liquid Glass surface.
+/// A titled panel whose title bar is put to use: the content runs up under
+/// it, and the picker's top row — icon and search field — sits in the strip
+/// beside the close button, instead of below an empty band.
 final class PickerPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }
+
+/// The title bar's height with a unified toolbar, which centres the close
+/// button in it; the picker's top row is laid out to the same height.
+let titleBarHeight: CGFloat = 52
+/// Room for the close button on the left of the title bar.
+let titleBarLeading: CGFloat = 52
 
 @MainActor
 final class PickerController {
@@ -361,24 +411,34 @@ final class PickerController {
         model.onDone = { [weak self] in self?.close() }
 
         let hosting = NSHostingView(rootView: PickerView(model: model))
+        // The content runs under the title bar; the top row fills it.
+        hosting.safeAreaRegions = []
         let glass = NSGlassEffectView()
         glass.cornerRadius = 26
         glass.contentView = hosting
 
         let panel = PickerPanel(
             contentRect: NSRect(x: 0, y: 0, width: 620, height: 420),
-            styleMask: [.titled, .fullSizeContentView],
+            styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered, defer: false)
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
+        // An empty unified toolbar: its only job is the 52-point title bar,
+        // with the close button centred in it.
+        panel.toolbar = NSToolbar(identifier: "trmrdev.picker")
+        panel.toolbarStyle = .unified
+        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.isMovableByWindowBackground = true
+        panel.delegate = closeDelegate
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.level = .floating
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            panel.standardWindowButton(button)?.isHidden = true
-        }
+        // Appear on whatever Space is in front, a full-screen app's included,
+        // as Spotlight does; without this the panel opens on a Space the user
+        // is not looking at, and the app seems to do nothing.
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.contentView = glass
         panel.setContentSize(hosting.fittingSize)
         // Where Spotlight sits: centred, a little above the middle.
@@ -394,10 +454,28 @@ final class PickerController {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    /// The close button, ⌘W from the system, and our own close all end here.
+    private lazy var closeDelegate = CloseDelegate { [weak self] in self?.close() }
+
+    /// Clicking into another app closes the panel, as Spotlight does —
+    /// unless an action is still running.
+    func appResigned() {
+        guard let model, model.busy == nil else { return }
+        close()
+    }
+
     func close() {
         panel?.orderOut(nil)
         panel = nil
         model = nil
         onClose()
     }
+}
+
+/// Routes the window's own close (its button) through PickerController, so
+/// the app quits the same way whichever way the panel is closed.
+final class CloseDelegate: NSObject, NSWindowDelegate {
+    let onClose: () -> Void
+    init(onClose: @escaping () -> Void) { self.onClose = onClose }
+    func windowWillClose(_ notification: Notification) { onClose() }
 }

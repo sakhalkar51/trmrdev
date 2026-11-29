@@ -41,9 +41,12 @@ trmrdev -nu       # pick a repo with fzf and launch
 Or from anywhere: **Cmd-Space, type `trmrdev`**:
 
 - **Return** opens the picker: a Liquid Glass panel listing every repo, open
-  and suspended ones first and labelled. Type to filter, arrows to move,
-  Return to choose, Esc to go back or close. Choosing an open or suspended
-  one shows its actions: set up again, suspend, kill.
+  and suspended ones first and labelled, over whatever is on screen — a
+  full-screen app included. It is driven entirely from the keyboard: type to
+  filter; ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to jump; Return to
+  choose; Esc to go back, clear the search, then close; ⌘W to close.
+  Choosing an open or suspended repo shows its actions: set up again,
+  suspend, kill. Clicking into another app closes it.
 - **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Each opens
   the same panel narrowed to the repos it applies to. They only run for an
   app signed with a developer team: sign an Apple ID into Xcode (Settings >

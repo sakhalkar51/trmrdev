@@ -162,6 +162,14 @@ non-obvious comments exist because the naive version was wrong:
   falls back to ad hoc with a warning. It clears make's own variables for
   xcodebuild, which reads the environment as build settings and fails with
   65 when MAKEFLAGS carries command-line overrides.
+- **The picker is a titled panel whose title bar holds its top row.** A
+  hidden title bar still reserves its height as a safe area; the content
+  runs under it instead (`safeAreaRegions = []`, a unified toolbar for a
+  52-point bar) and the icon and search field sit beside the close button.
+  It joins every Space, full-screen ones included (`canJoinAllSpaces`,
+  `fullScreenAuxiliary`), or it opens on a Space nobody is looking at.
+  Keys go through one handler, attached to both the search field and the
+  panel, so they work whichever has focus.
 - **One picker at a time.** A normal open shows the full picker from the
   "open application" Apple event; an intent arriving as well narrows that
   same panel, or closes it when the intent already has its repo. The app is
