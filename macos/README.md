@@ -157,7 +157,8 @@ manifest.txt      the dependency list
 zshrc-block.zsh   the managed ~/.zshrc block
 trmrdev.py        the launcher
 trmrdev.applescript  the Spotlight picker (make app)
-spotlight/        the Spotlight app's Tab actions, in Swift (make app; needs Xcode)
+spotlight/        the Spotlight app's Tab actions, in Swift (make app; needs Xcode),
+                  and its icon, trmrdev.icon: tirimiri, whom trmrdev is named after
 (no venv — Rex is driven by its own CLI)
 ```
 

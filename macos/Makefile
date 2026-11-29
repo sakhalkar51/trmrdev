@@ -31,7 +31,8 @@ APP        := $(HOME)/Applications/trmrdev.app
 SPOTLIGHT  := $(HERE)/spotlight
 XCODE_DEV  := /Applications/Xcode.app/Contents/Developer
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-SWIFT_SRC  := $(SPOTLIGHT)/project.yml $(wildcard $(SPOTLIGHT)/Sources/*.swift)
+SWIFT_SRC  := $(SPOTLIGHT)/project.yml $(wildcard $(SPOTLIGHT)/Sources/*.swift) \
+              $(wildcard $(SPOTLIGHT)/trmrdev.icon/icon.json $(SPOTLIGHT)/trmrdev.icon/Assets/*)
 MANIFEST   := $(HERE)/manifest.txt
 NVIM_OVERLAY := $(HERE)/nvim
 # Rex is not in Homebrew: it is installed by hand, and its CLI ships inside

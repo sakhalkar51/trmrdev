@@ -19,6 +19,11 @@ targets:
       - path: Sources
       - path: build/Picker.scpt
         buildPhase: resources
+      # The app icon: tirimiri, whom trmrdev is named after, asleep on her
+      # plaid blanket. An Icon Composer document — open it in Icon Composer
+      # (inside Xcode.app) to edit; the PNGs in Assets/ are its two layers.
+      - path: trmrdev.icon
+        buildPhase: resources
     info:
       path: build/Info.plist
       properties:
@@ -31,6 +36,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.trmrdev.app
         PRODUCT_NAME: trmrdev
+        ASSETCATALOG_COMPILER_APPICON_NAME: trmrdev
         SWIFT_VERSION: "6.0"
         # Ad-hoc: no Apple account is needed to build or run it locally.
         CODE_SIGN_IDENTITY: "-"
