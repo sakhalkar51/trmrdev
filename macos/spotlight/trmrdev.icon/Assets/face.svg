@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g fill="#F2A0A8" stroke="#F2A0A8" stroke-width="24" stroke-linejoin="round">
+    <polygon points="262,432 272,248 398,350"/>
+    <polygon points="626,350 752,248 762,432"/>
+    <path d="M 484 682 L 540 682 L 512 714 Z"/>
+  </g>
+  <g fill="none" stroke="#3A2B2B" stroke-width="22" stroke-linecap="round">
+    <path d="M 342 618 Q 400 660 458 618"/>
+    <path d="M 566 618 Q 624 660 682 618"/>
+  </g>
+  <g fill="none" stroke="#3A2B2B" stroke-width="12" stroke-linecap="round">
+    <path d="M 512 716 Q 512 748 478 752"/>
+    <path d="M 512 716 Q 512 748 546 752"/>
+  </g>
+  <g fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="8" stroke-linecap="round">
+    <path d="M 330 700 L 150 676"/>
+    <path d="M 330 728 L 146 744"/>
+    <path d="M 694 700 L 874 676"/>
+    <path d="M 694 728 L 878 744"/>
+  </g>
+</svg>

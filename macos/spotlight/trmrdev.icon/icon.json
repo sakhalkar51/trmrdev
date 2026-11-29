@@ -1,48 +1,29 @@
 {
-  "fill": {
-    "solid": "srgb:0.60000,0.05000,0.08000,1.00000"
+  "fill" : {
+    "automatic-gradient" : "srgb:0.78000,0.13000,0.17000,1.00000"
   },
-  "groups": [
+  "groups" : [
     {
-      "layers": [
-        {
-          "glass": true,
-          "image-name": "tirimiri.png",
-          "name": "tirimiri"
-        }
-      ],
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.5
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.2
-      },
-      "specular": true
+      "layers" : [ { "glass" : true, "image-name" : "face.svg", "name" : "face" } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.3 },
+      "specular" : true,
+      "translucency" : { "enabled" : false, "value" : 0 }
     },
     {
-      "layers": [
-        {
-          "glass": true,
-          "image-name": "plaid.png",
-          "name": "plaid"
-        }
+      "layers" : [
+        { "glass" : true, "image-name" : "black.svg", "name" : "black" },
+        { "glass" : true, "image-name" : "orange.svg", "name" : "orange" }
       ],
-      "shadow": {
-        "kind": "none",
-        "opacity": 0
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0.0
-      },
-      "specular": true
+      "shadow" : { "kind" : "layer-color", "opacity" : 0.5 },
+      "specular" : true,
+      "translucency" : { "enabled" : true, "value" : 0.15 }
+    },
+    {
+      "layers" : [ { "glass" : true, "image-name" : "head.svg", "name" : "head" } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "specular" : true,
+      "translucency" : { "enabled" : true, "value" : 0.2 }
     }
   ],
-  "supported-platforms": {
-    "squares": [
-      "macOS"
-    ]
-  }
+  "supported-platforms" : { "squares" : [ "macOS" ] }
 }
