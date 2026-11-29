@@ -1,6 +1,7 @@
 # trmrdev
 
-A per-repo development workspace in Ghostty. Pick a repo, get a window:
+A per-repo development workspace in [Rex](https://www.superlogical.com/rex).
+Pick a repo, get a Rex session named after it:
 
 | Tab | Contents |
 |---|---|
@@ -24,16 +25,22 @@ make install
 On a machine with nothing on it, `/usr/bin/make` is a stub fronting the Xcode
 Command Line Tools, so `make install` raises the CLT dialog. Accept it and the
 install waits rather than asking you to start over — from there it installs
-Homebrew, every package, Ghostty's config, the `~/.zshrc` block and the
-`trmrdev` command, then verifies itself.
+Homebrew, every package, the eza theme, the `~/.zshrc` block and the
+`trmrdev` and `rex` commands, then verifies itself.
 
-Ghostty is driven over AppleScript, so there is no venv and no third-party
-Python module to install.
+Rex itself is the exception: it has no Homebrew cask, so install it by hand
+from <https://www.superlogical.com/rex> first. `make check` reports it missing
+until you do. Rex is driven through its own `rex` CLI, so there is no venv and
+no third-party Python module to install.
 
 ```sh
 exec zsh          # pick up the shell config
 trmrdev -nu       # pick a repo with fzf and launch
 ```
+
+Or from anywhere: **Cmd-Space, type `trmrdev`**, pick a repo from the list.
+`make install` builds that app at `~/Applications/trmrdev.app` from
+`trmrdev.applescript`; edit the source and run `make app` to rebuild it.
 
 | Command | Does |
 |---|---|
@@ -51,30 +58,43 @@ Opening and packing up are both idempotent. Opening a repo that is already
 open raises it rather than building a second copy; packing up one that is
 already packed up says so and changes nothing.
 
-Packing up closes **only the tabs trmrdev created** — the window and any tab
-you opened yourself stay exactly as they were. It also ends the dev servers
+The workspace lives in the Rex server, not in the app's window: closing the
+window or quitting Rex leaves it running, and the next `trmrdev --repo X`
+re-attaches to it. Only packing up ends it.
+
+Packing up kills **that repo's Rex session** — every tab and pane in it,
+including any you added there. Other sessions are untouched. It also ends the dev servers
 running in that repo, which outlive their pane often enough to matter, and
 quits the apps *it* started. An app you already had open is not its to close,
 and it stays put while any other workspace is still open.
 
-## Three things you must do by hand
+## Things you must do by hand
 
 None can be scripted, and the workspace is degraded without them.
 
-1. **Grant Accessibility** to whichever app you launch `trmrdev` from (Ghostty,
-   Terminal, Shortcuts) in System Settings → Privacy & Security → Accessibility.
-   Only the *companion apps'* fullscreen depends on it — the workspace itself
-   works regardless. macOS exposes native fullscreen solely as an accessibility
+1. **Grant Accessibility** to whichever app you launch `trmrdev` from (Rex,
+   Terminal, Shortcuts, or `trmrdev.app` when you use Spotlight) in System Settings → Privacy & Security → Accessibility.
+   Only fullscreen depends on it — Rex's and the companion apps' — the
+   workspace itself works regardless. macOS exposes native fullscreen solely as an accessibility
    attribute, so nothing can reach it another way. The permission is per
    launching app: switching terminals means granting it again.
 2. **Theme Slack and Firefox** — both apply themes through their own UI, with
    no config file to write. `themes/README.md` has the Slack colour string and
    the Firefox Color link, both Mocha. Everything else is themed by
    `make install`.
-3. **Set the terminal font** to JetBrainsMono Nerd Font (or Fira Code Nerd
-   Font) in Ghostty's config (`font-family = "JetBrainsMono Nerd Font"`).
-   `make install` installs the fonts, but nothing can select one for you —
-   until you do, the prompt and `eza --icons` render as tofu boxes.
+3. **Set up Rex** in its Settings. Rex keeps these in the app, not in a file
+   `make install` could write:
+   - **General → Client Info → Remote Control: on.** Without it Rex.app
+     refuses to switch to the new session; trmrdev builds it anyway and says so.
+   - **Terminal → Keyboard → Option key: send Alt**, so alt-arrow and
+     alt-backspace reach the shell.
+   - **Terminal → Cursor → Cursor style: block.**
+   - **Themes → Dark Mode → Catppuccin Mocha** (or import it from a Ghostty
+     theme file under Themes → Import Theme).
+   - **Terminal → Typography → Terminal font: JetBrainsMono Nerd Font** (or
+     Fira Code Nerd Font). `make install` installs the fonts, but nothing can
+     select one for you — until you do, the prompt and `eza --icons` render as
+     tofu boxes.
 
 Then run **`p10k configure`** once to build your prompt. The block sources
 powerlevel10k, but the theme's own settings live in `~/.p10k.zsh`, which only
@@ -115,7 +135,8 @@ Makefile          install · check · clean, in shell
 manifest.txt      the dependency list
 zshrc-block.zsh   the managed ~/.zshrc block
 trmrdev.py        the launcher
-(no venv — AppleScript needs no third-party module)
+trmrdev.applescript  the Spotlight app's source (make app)
+(no venv — Rex is driven by its own CLI)
 ```
 
 The installer is shell rather than Python on purpose: it has to run on a

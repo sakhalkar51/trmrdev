@@ -1,6 +1,6 @@
-# trmrdev — a per-repo workspace in iTerm2.
+# trmrdev — a per-repo workspace in Rex.
 #
-#   make install    everything: CLT, Homebrew, packages, ghostty + zsh config, the command
+#   make install    everything: CLT, Homebrew, packages, eza + zsh config, the commands
 #   make check      what is present and what is missing; changes nothing
 #   make clean      nothing to remove any more; kept so the verb still exists
 #
@@ -21,9 +21,15 @@ HERE  := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
 LAUNCHER   := $(HERE)/trmrdev.py
 BLOCK      := $(HERE)/zshrc-block.zsh
+APP_SRC    := $(HERE)/trmrdev.applescript
+# Spotlight indexes ~/Applications, so an app there is reachable with Cmd-Space.
+APP        := $(HOME)/Applications/trmrdev.app
 MANIFEST   := $(HERE)/manifest.txt
 NVIM_OVERLAY := $(HERE)/nvim
-GHOSTTY_CONF := $(HOME)/.config/ghostty/config
+# Rex is not in Homebrew: it is installed by hand, and its CLI ships inside
+# the app bundle. `make link` puts that CLI on PATH as `rex`.
+REX_APP    := /Applications/Rex.app
+REX_CLI    := $(REX_APP)/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex
 ZSHRC      := $(HOME)/.zshrc
 BEGIN_MARK := \# >>> trmrdev >>>
 END_MARK   := \# <<< trmrdev <<<
@@ -43,14 +49,14 @@ NVIM_REPO  := https://github.com/LazyVim/starter
 LOAD_BREW := for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$$b" ] && eval "$$($$b shellenv)" && break; done; true
 
 .DEFAULT_GOAL := help
-.PHONY: help install check clean ghostty zshrc link
+.PHONY: help install check clean eza zshrc link app
 
 help:
-	@echo 'trmrdev — a per-repo workspace in iTerm2'
+	@echo 'trmrdev — a per-repo workspace in Rex'
 	@echo
-	@echo '  make install    CLT, Homebrew, packages, ghostty + ~/.zshrc config, the command'
+	@echo '  make install    CLT, Homebrew, packages, eza + ~/.zshrc config, the commands'
 	@echo '  make check      what is present and what is missing (changes nothing)'
-	@echo '  make clean      nothing to remove (no venv since the Ghostty swap)'
+	@echo '  make clean      nothing to remove (no venv: Rex is driven by its own CLI)'
 	@echo
 	@echo 'Then: trmrdev --no-upgrade    pick a repo and launch'
 	@echo '      trmrdev --help          every launch option'
@@ -88,16 +94,27 @@ check:
 	  [ -d "$$p" ] && s='ok     ' || { s='MISSING'; miss=$$((miss+1)); }; \
 	  printf '  %s  %-9s %-30s %s\n' "$$s" extra "$$n" "$$r"; \
 	done; \
-	if grep -qE '^macos-option-as-alt' '$(GHOSTTY_CONF)' 2>/dev/null; then \
-	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config ghostty-config '$(GHOSTTY_CONF)'; \
+	if [ -d '$(REX_APP)' ]; then \
+	  printf '  %s  %-9s %-30s %s\n' 'ok     ' app rex '$(REX_APP)'; \
 	else \
-	  printf '  %s  %-9s %-30s %s\n' 'MISSING' config ghostty-config 'alt-arrow word motion needs it'; \
+	  printf '  %s  %-9s %-30s %s\n' 'MISSING' app rex 'install by hand: https://www.superlogical.com/rex'; \
 	  miss=$$((miss+1)); \
+	fi; \
+	rexlink="$$(brew --prefix 2>/dev/null || echo /usr/local)/bin/rex"; \
+	if [ "$$(readlink "$$rexlink" 2>/dev/null)" = '$(REX_CLI)' ] || { [ -e "$$rexlink" ] && [ ! -L "$$rexlink" ]; }; then \
+	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config rex-cli "$$rexlink"; \
+	else \
+	  printf '  %s  %-9s %-30s %s\n' 'MISSING' config rex-cli "$$rexlink"; miss=$$((miss+1)); \
 	fi; \
 	if grep -qF '$(BEGIN_MARK)' '$(ZSHRC)' 2>/dev/null; then \
 	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config zshrc-block '$(ZSHRC)'; \
 	else \
 	  printf '  %s  %-9s %-30s %s\n' 'MISSING' config zshrc-block '$(ZSHRC)'; miss=$$((miss+1)); \
+	fi; \
+	if [ -d '$(APP)' ] && osadecompile '$(APP)/Contents/Resources/Scripts/main.scpt' 2>/dev/null | grep -qF '"$(LAUNCHER)"'; then \
+	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config trmrdev.app '$(APP)'; \
+	else \
+	  printf '  %s  %-9s %-30s %s\n' 'MISSING' config trmrdev.app 'the Spotlight entry: make app'; miss=$$((miss+1)); \
 	fi; \
 	link="$$(brew --prefix 2>/dev/null || echo /usr/local)/bin/trmrdev"; \
 	if [ "$$(readlink "$$link" 2>/dev/null)" = '$(LAUNCHER)' ]; then \
@@ -155,7 +172,8 @@ install:
 	  echo 'make: installing nvim plugins'; \
 	  nvim --headless "+Lazy! sync" +qa >/dev/null 2>&1 || true; \
 	fi
-	@$(MAKE) --no-print-directory ghostty zshrc link
+	@[ -d '$(REX_APP)' ] || echo 'make: Rex is not installed and Homebrew has no cask for it. Install it from https://www.superlogical.com/rex, then re-run.'
+	@$(MAKE) --no-print-directory eza zshrc link app
 	@echo
 	@echo 'make: verifying...'
 	@$(MAKE) --no-print-directory check >/dev/null 2>&1 \
@@ -163,47 +181,13 @@ install:
 	  || { echo 'make: some things are still missing —' >&2; $(MAKE) --no-print-directory check | grep MISSING >&2; \
 	       echo 'make: re-run `make install`, or fix the above by hand.' >&2; exit 1; }
 
-# Ghostty is driven over AppleScript, so there is no venv and no third-party
-# module — but Option must send Alt for word-wise editing to reach the shell.
-# macOS sends a composed character otherwise, and the keybinds below would
-# never fire. Only ever adds the line; an existing config is left alone.
-ghostty:
-	@mkdir -p '$(dir $(GHOSTTY_CONF))' '$(HOME)/.config/eza'
-	@if grep -qE '^macos-option-as-alt' '$(GHOSTTY_CONF)' 2>/dev/null; then \
-	  echo 'make: ghostty config already sets macos-option-as-alt'; \
-	else \
-	  [ -f '$(GHOSTTY_CONF)' ] && cp '$(GHOSTTY_CONF)' "$(GHOSTTY_CONF).trmrdev-$$(date +%Y%m%d-%H%M%S)" || true; \
-	  printf '\n# trmrdev: Option must send Alt so alt-arrow / alt-backspace reach the shell\nmacos-option-as-alt = true\n' >> '$(GHOSTTY_CONF)'; \
-	  echo 'make: added macos-option-as-alt to $(GHOSTTY_CONF)'; \
-	fi
-	@if grep -qE '^confirm-close-surface' '$(GHOSTTY_CONF)' 2>/dev/null; then \
-	  echo 'make: ghostty config already sets confirm-close-surface'; \
-	else \
-	  printf '\n# trmrdev: no confirmation prompt when closing a surface -- window,\n# tab, split or quit all go through this one setting.\nconfirm-close-surface = false\n' >> '$(GHOSTTY_CONF)'; \
-	  echo 'make: disabled ghostty close confirmations'; \
-	fi
-	@if grep -qE '^shell-integration-features' '$(GHOSTTY_CONF)' 2>/dev/null; then \
-	  echo 'make: ghostty config already sets shell-integration-features'; \
-	else \
-	  printf '\n# trmrdev: keep the block cursor. cursor-style already defaults to\n# block, but the shell-integration cursor feature overrides it to a bar\n# at the prompt -- turning that feature off is what actually keeps it.\nshell-integration-features = no-cursor\ncursor-style = block\n' >> '$(GHOSTTY_CONF)'; \
-	  echo 'make: set ghostty cursor to block'; \
-	fi
-	@if grep -qE '^theme *=' '$(GHOSTTY_CONF)' 2>/dev/null; then \
-	  echo 'make: ghostty config already sets a theme'; \
-	else \
-	  printf '\n# trmrdev: catppuccin mocha, matching nvim, fzf, bat, eza and the prompt.\n# The value is the theme FILE name in Ghostty resources, spaces and all --\n# a slug like catppuccin-mocha is rejected at startup, not at write time.\ntheme = Catppuccin Mocha\n' >> '$(GHOSTTY_CONF)'; \
-	  echo 'make: set ghostty theme = Catppuccin Mocha'; \
-	fi
+# The eza catppuccin-mocha theme. Rex's own settings (theme, Option as Alt,
+# cursor, font) live in the Rex app and cannot be written from here; the
+# README lists them as manual setup.
+eza:
+	@mkdir -p '$(HOME)/.config/eza'
 	@cp '$(HERE)/themes/eza-theme.yml' '$(HOME)/.config/eza/theme.yml'
 	@echo 'make: installed the eza catppuccin-mocha theme'
-	@# +show-config only echoes what was written; +validate-config is the one
-	@# that rejects a bad theme name, which is how a slug slipped through once.
-	@if [ -x '/Applications/Ghostty.app/Contents/MacOS/ghostty' ]; then \
-	  /Applications/Ghostty.app/Contents/MacOS/ghostty +validate-config >/dev/null 2>&1 \
-	    && echo 'make: ghostty config validates' \
-	    || { echo 'make: ghostty config is INVALID —' >&2; \
-	         /Applications/Ghostty.app/Contents/MacOS/ghostty +validate-config 2>&1 | sed 's/^/  /' >&2; }; \
-	fi
 
 # Splice the block between its markers, leaving every line around it alone.
 # Appends when the markers are absent, and never writes without a backup.
@@ -239,8 +223,30 @@ link:
 	  :; \
 	else \
 	  ln -sf '$(LAUNCHER)' "$$link"; echo "make: linked $$link"; \
+	fi; \
+	rexlink="$$(brew --prefix 2>/dev/null || echo /usr/local)/bin/rex"; \
+	if [ ! -x '$(REX_CLI)' ]; then \
+	  echo "make: no rex CLI at $(REX_CLI) — install Rex first" >&2; \
+	elif [ -e "$$rexlink" ] && [ ! -L "$$rexlink" ]; then \
+	  echo "make: $$rexlink exists and is not a symlink — leaving it alone" >&2; \
+	elif [ "$$(readlink "$$rexlink" 2>/dev/null)" = '$(REX_CLI)' ]; then \
+	  :; \
+	else \
+	  ln -sf '$(REX_CLI)' "$$rexlink"; echo "make: linked $$rexlink"; \
 	fi
 
+# The Spotlight entry. Rebuilt only when its source changes, not on every
+# install: the app is ad-hoc signed, and macOS ties an Accessibility grant to
+# that exact signature, so a needless rebuild would silently revoke it.
+app: $(APP)
+
+$(APP): $(APP_SRC)
+	@mkdir -p '$(dir $(APP))'
+	@sed 's|@LAUNCHER@|$(LAUNCHER)|' '$(APP_SRC)' > '$(APP_SRC).build'
+	@rm -rf '$(APP)'
+	@osacompile -o '$(APP)' '$(APP_SRC).build'; rc=$$?; rm -f '$(APP_SRC).build'; exit $$rc
+	@echo 'make: built $(APP) — Cmd-Space, trmrdev'
+
 clean:
-	@echo 'nothing to clean: the tool has no build output since Ghostty replaced iTerm2'
-	@echo '(there is no venv any more — AppleScript needs no third-party module)'
+	@echo 'nothing to clean: the tool has no build output'
+	@echo '(there is no venv — Rex is driven by its own CLI, no third-party module)'

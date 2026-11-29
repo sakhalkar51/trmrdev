@@ -120,16 +120,16 @@ if [[ -n $HOMEBREW_PREFIX && -r $HOMEBREW_PREFIX/opt/mysql-client/lib/pkgconfig/
   export MYSQLCLIENT_CFLAGS="$(pkg-config --cflags mysqlclient)"
 fi
 
-# One theme everywhere. bat and Ghostty ship catppuccin built in, so these
+# One theme everywhere. bat and Rex ship catppuccin built in, so these
 # only have to be selected; eza reads ~/.config/eza/theme.yml, which
 # `make install` writes. glow is the exception — catppuccin publishes only a
 # whiskers template for it, no built style — so its previews stay on the
 # built-in dark style.
 export BAT_THEME="Catppuccin Mocha"
 
-# Word-wise line editing with Option. Ghostty is configured with
-# `macos-option-as-alt = true` (see the Makefile's ghostty target) so Option
-# sends a real Alt rather than a composed character; these bind what it sends.
+# Word-wise line editing with Option. Rex's Option key setting (Settings >
+# Terminal > Keyboard, set by hand — see the README) must send Alt rather than
+# a composed character; these bind what it sends.
 # Both encodings are bound because terminals disagree: modern ones send the
 # CSI form with modifier 3, older ones an ESC prefix.
 bindkey '^[[1;3D' backward-word          # alt-left

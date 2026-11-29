@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""trmrdev — launch a per-repo workspace in Ghostty. No tmux anywhere.
+"""trmrdev — launch a per-repo workspace in Rex. No tmux anywhere.
 
     trmrdev                   print the quick help
     trmrdev --no-upgrade      pick a repo with fzf and launch
@@ -18,16 +18,15 @@ Layout (ported 1:1 from the tmux windows this replaced):
 
 Where it lands:
 
-    Ghostty is launched if needed, and each workspace gets its own window.
-    Packing up closes only the tabs this tool made, so a window you were
-    already using survives.
+    Each workspace is its own Rex session, labelled with the repo name, and
+    the Rex app is switched to it. Packing up kills that session.
 
-Session persistence is gone by design: close the window and the workspace is
-over, there is nothing to re-attach to. Navigation is
-Ghostty's own: cmd-<n> for tabs, cmd-opt-<arrow> for panes.
+The session lives in the Rex server, not in the app's window: close the
+window, or quit Rex, and the workspace is still there for the next
+`trmrdev --repo X` to re-attach to. Only --pack-up ends it.
 
-Ghostty is driven over AppleScript, so there is nothing to enable and no
-third-party module to install — hence no venv.
+Rex is driven through its own `rex` CLI, so there is no third-party module to
+install — hence no venv.
 
 On a machine with nothing installed, run `make install` first — this file
 cannot run there at all, because its shebang needs a python3 that a Mac
@@ -60,7 +59,7 @@ def die(msg: str, code: int = 1) -> "None":
 
 # ------------------------------------------------------------------ inputs
 
-QUICK_HELP = """trmrdev — a per-repo workspace in Ghostty
+QUICK_HELP = """trmrdev — a per-repo workspace in Rex
 
   trmrdev -nu                       pick a repo with fzf, then launch
   trmrdev -nu --repo zeus           skip the picker
@@ -90,7 +89,7 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, bool]":
 
     parser = argparse.ArgumentParser(
         prog="trmrdev",
-        description="Launch a per-repo workspace in Ghostty: a claude tab, a "
+        description="Launch a per-repo workspace in Rex: a claude tab, a "
         "3-pane dev tab, an editor tab, plus VS Code, Firefox and Slack. "
         "Dependencies are the Makefile's job: make install, make check.",
         epilog="Running trmrdev twice for the same repo raises the existing "
@@ -192,8 +191,8 @@ ACTIVATE_SUFFIX = {"fish": ".fish", "csh": ".csh", "tcsh": ".csh"}
 
 
 def login_shell() -> str:
-    """The shell a pane runs. Ghostty starts the account's login shell when
-    its config sets no `command`, so read that — not $SHELL, which is whatever
+    """The shell a pane runs. Rex starts the account's login shell when a
+    block names no `shell`, so read that — not $SHELL, which is whatever
     the process calling trmrdev happened to inherit."""
     try:
         return Path(pwd.getpwuid(os.getuid()).pw_shell).name
@@ -239,8 +238,7 @@ class Pane:
     screen before `run` takes over, so the pane opens on its program (or a
     clean prompt), not on the lines this script typed to get there.
 
-    `vertical` is how this pane is split off the tab's first pane — vertical
-    means a left|right divider, matching tmux's `split-window -h`.
+    Where a pane sits in its tab is build()'s business, not the pane's.
     """
 
     def __init__(
@@ -249,14 +247,12 @@ class Pane:
         cwd: Path,
         *setup: str,
         run: str = "",
-        vertical: bool = False,
     ) -> None:
         self.label = label
         self.cwd = cwd
-        self.vertical = vertical
 
-        # No `cd` here: Ghostty's surface configuration sets the working
-        # directory at birth (see config_for), so the terminal starts where it
+        # No `cd` here: the Rex block is created with its working directory
+        # (see block()), so the terminal starts where it
         # belongs instead of walking there in full view.
         #
         # The pane label is set from inside the shell rather than over the API.
@@ -292,14 +288,14 @@ def plan(repo: Path) -> "dict[str, list[Pane]]":
         source,
         run="python manage.py runserver" if manage else "",
     )
-    # Order matters: gitui is split off first while `server` still owns the
-    # full width, so it keeps full height; shell then splits the left column.
+    # build() unpacks dev as (server, gitui, shell) and places them: server
+    # top-left, shell bottom-left, gitui full height on the right.
     return {
         "claude": [Pane("claude", repo, source, run="claude")],
         "dev": [
             server,
-            Pane("gitui", repo, run="gitui", vertical=True),
-            Pane("shell", repo, source, vertical=False),
+            Pane("gitui", repo, run="gitui"),
+            Pane("shell", repo, source),
         ],
         # :Neotree exists because the overlay enables LazyVim's neo-tree
         # extra; stock LazyVim 14+ ships the snacks explorer instead and this
@@ -331,12 +327,11 @@ def save_state(state: dict) -> None:
 def app_running(app_name: str) -> bool:
     """True if that .app has a live process, asked by bundle rather than name.
 
-    pgrep is not trustworthy here: it fails to match Ghostty at all — not by
-    name, not with -f against the full command line — even while Ghostty is
+    pgrep is not trustworthy here: it failed to match Ghostty at all — not by
+    name, not with -f against the full command line — even while Ghostty was
     the parent of the shell asking. `ps` sees it. Getting this wrong is not
-    cosmetic: a false "not running" makes the launcher believe it started
-    Ghostty, and the build then closes every pre-existing window as startup
-    litter.
+    cosmetic: a false "not running" means --pack-up quits an app the owner
+    had open before trmrdev ran.
 
     Matching the bundle path also sidesteps guessing executable names, which
     do not follow the app (VS Code runs as Electron, Firefox Developer
@@ -393,7 +388,7 @@ DESKTOP_APPS = (
 )
 
 # macOS exposes native fullscreen only as an accessibility attribute, so this
-# needs Accessibility permission for whichever app runs trmrdev — Ghostty,
+# needs Accessibility permission for whichever app runs trmrdev — Rex,
 # Terminal or Shortcuts otherwise. Nothing else drives it: none of these three
 # apps has an AppleScript dictionary, and no launch flag opens them fullscreen.
 # Strictly a setter, never a toggle, and a no-op when the window is already
@@ -449,10 +444,16 @@ def start_desktop_apps(repo: Path) -> "list[str]":
     return launched
 
 
+# Rex itself goes fullscreen the same way, and only this way: its own
+# client.window.fullscreen.toggle action is a toggle with no readable state,
+# the trap described above.
+FULLSCREEN_APPS = (*((name, process) for name, process, _ in DESKTOP_APPS), ("Rex", "Rex"))
+
+
 def fullscreen_desktop_apps() -> None:
-    """Send each running companion app to its own Space."""
+    """Send each running companion app, and Rex, to its own Space."""
     denied = False
-    for name, process, _ in DESKTOP_APPS:
+    for name, process in FULLSCREEN_APPS:
         if not (Path("/Applications") / f"{name}.app").is_dir():
             continue
         result = subprocess.run(
@@ -484,7 +485,7 @@ def fullscreen_desktop_apps() -> None:
     if denied:
         print(
             "trmrdev: fullscreen needs Accessibility permission.\n"
-            "  Grant it to the app you run trmrdev from (Ghostty, Terminal, "
+            "  Grant it to the app you run trmrdev from (Rex, Terminal, "
             "Shortcuts) in\n"
             "  System Settings > Privacy & Security > Accessibility, then run "
             "trmrdev again.\n"
@@ -494,275 +495,188 @@ def fullscreen_desktop_apps() -> None:
         )
 
 
-# ------------------------------------------------------------------ Ghostty
+# ---------------------------------------------------------------------- Rex
 
-GHOSTTY_APP = Path("/Applications/Ghostty.app")
+REX_APP = Path("/Applications/Rex.app")
+# The CLI ships inside the app bundle and is not on PATH until `make link`
+# puts it there; falling back to the bundle keeps a fresh install working.
+REX_BUNDLED = REX_APP / "Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+SHELL_FLAVOR = "com.superlogical.terminal.shell"
 
-# The tab titles this tool pins. Ghostty's `tab.name` is read-only over
-# AppleScript, unlike iTerm2's titleOverride, so the title is set from inside
-# the pane instead — see Pane. These names are what a tab is recognised by when
-# the state file cannot be trusted.
+# The tab (Rex: window) labels this tool creates. A session whose label is the
+# repo name is only taken for ours when it also has these windows, so a session
+# you happened to name after a repo is never raised or killed by mistake.
 TAB_TITLES = ("claude", "dev", "editor")
 
 
-class GhosttyError(Exception):
-    """Ghostty refused something we asked of it."""
+class RexError(Exception):
+    """Rex refused something we asked of it."""
 
 
-def osa(script: str) -> str:
-    """Run one AppleScript against Ghostty and hand back its result."""
+def clean_env() -> dict:
+    """Our environment minus CLAUDE*.
+
+    The rex CLI autostarts a missing server, and `open` hands our environment
+    to the app it launches; either way every pane's shell inherits it. Running
+    trmrdev from inside a Claude Code session would otherwise leak
+    CLAUDE_CODE_CHILD_SESSION into the new claude, silently disabling its
+    transcript saving.
+    """
+    return {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+
+
+def rex_bin() -> str:
+    found = shutil.which("rex")
+    if found:
+        return found
+    if REX_BUNDLED.is_file():
+        return str(REX_BUNDLED)
+    die(f"rex not found on PATH or at {REX_BUNDLED} — install Rex, then `make link`")
+    return ""   # unreachable
+
+
+def rex(*args: str) -> str:
+    """Run one rex command and hand back its stdout.
+
+    stdin is closed on purpose: `rex api call` reads its ARGS from stdin when
+    given `-`, and an inherited terminal would leave it waiting.
+    """
     done = subprocess.run(
-        ["osascript", "-e", script], capture_output=True, text=True
+        [rex_bin(), *args],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL, env=clean_env(),
     )
     if done.returncode != 0:
-        raise GhosttyError(done.stderr.strip() or "osascript failed")
+        raise RexError(done.stderr.strip() or f"rex {args[0]} failed")
     return done.stdout.strip()
 
 
-def as_str(text: str) -> str:
-    """A safe AppleScript string literal. Backslash and quote are the only two
-    characters that need escaping."""
-    return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+def rex_call(method: str, payload: dict, session: str = "") -> dict:
+    argv = ["api", "call"]
+    if session:
+        argv += ["-s", session]
+    out = rex(*argv, method, json.dumps(payload))
+    return json.loads(out) if out else {}
 
 
-def config_for(pane: "Pane") -> str:
-    """A Ghostty surface configuration record for one pane.
-
-    This is what replaces the `cd` that every iTerm2 pane had to carry: the
-    working directory and the first input are given to the surface at birth,
-    so the terminal starts where it belongs instead of walking there.
-    """
-    parts = [f"initial working directory:{as_str(pane.cwd)}"]
-    if pane.command:
-        parts.append(f"initial input:{as_str(pane.command + chr(10))}")
-    return "{" + ", ".join(parts) + "}"
+def ensure_rex() -> None:
+    """Open the Rex app. The server is separate and the CLI starts it on
+    demand, so the app is only needed to see the workspace — but that is the
+    point of launching one."""
+    if not REX_APP.is_dir():
+        die(f"Rex is not installed at {REX_APP}")
+    subprocess.run(["open", "-a", str(REX_APP)], check=False, env=clean_env())
 
 
-def ghostty_running() -> bool:
-    return app_running("Ghostty")
+def block(pane: "Pane") -> dict:
+    """A layout leaf for one pane. The working directory is given to the
+    terminal at birth, so it starts where it belongs instead of walking there."""
+    return {"block": {
+        "flavor": SHELL_FLAVOR,
+        "label": pane.label,
+        "options": {"cwd": str(pane.cwd)},
+    }}
 
 
-def ensure_ghostty() -> bool:
-    """Launch Ghostty if needed. True if we were the one to launch it."""
-    if not GHOSTTY_APP.is_dir():
-        die(f"Ghostty is not installed at {GHOSTTY_APP}")
-    if ghostty_running():
-        return False
-    # `open` hands our environment to the app it launches, and every pane's
-    # shell inherits it. Running trmrdev from inside a Claude Code session
-    # would otherwise leak CLAUDE_CODE_CHILD_SESSION into the new claude,
-    # silently disabling its transcript saving.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-    subprocess.run(["open", "-a", str(GHOSTTY_APP)], check=True, env=env)
-    for _ in range(60):
-        if ghostty_running():
-            time.sleep(1.0)   # let the first window settle
-            return True
-        time.sleep(0.25)
-    die("Ghostty did not start")
-    return False   # unreachable
+def build(layout: "dict[str, list[Pane]]", repo: Path) -> str:
+    """Build the whole workspace as one Rex session; return its id.
 
-
-def build(layout: "dict[str, list[Pane]]", repo: Path, drop_startup_window: bool = False) -> "tuple[str, list[str]]":
-    """Build the whole workspace in one AppleScript, returning (window, tabs).
-
-    One script rather than a call per tab: it is atomic from Ghostty's point of
-    view and avoids a dozen osascript round trips, each of which costs an
-    interpreter launch.
+    One session.create call: Rex creates every window or none, so a failure
+    leaves no half-built workspace behind to find later.
     """
     claude, dev, editor = layout["claude"], layout["dev"], layout["editor"]
     server, gitui, shell = dev
 
-    # A cold Ghostty opens a window of its own before we ask for anything.
-    # Ours is a second one, so the startup window is left over — collect it
-    # first and close it at the end. Only ever when WE launched Ghostty:
-    # otherwise those are the owner's windows, not litter.
-    capture = "set stale to every window" if drop_startup_window else "set stale to {}"
-    dismiss = (
-        "repeat with old in stale\n    try\n      close window old\n    end try\n  end repeat"
-        if drop_startup_window else ""
-    )
+    created = rex_call("session.create", {
+        "label": repo.name,
+        "initial_windows": [
+            {"window_label": "claude", "layout": block(claude[0])},
+            # horizontal puts `before` left of `after`, vertical puts it on
+            # top: gitui keeps the full height on the right, server and shell
+            # share the left column.
+            {"window_label": "dev", "layout": {"split": {
+                "direction": "horizontal", "ratio": 0.5,
+                "before": {"split": {
+                    "direction": "vertical", "ratio": 0.5,
+                    "before": block(server), "after": block(shell),
+                }},
+                "after": block(gitui),
+            }}},
+            {"window_label": "editor", "layout": block(editor[0])},
+        ],
+    })
+    session = created["session_id"]
+    windows = created["initial_windows"]
 
-    script = f"""
-tell application "Ghostty"
-  activate
-  {capture}
-  set w to new window with configuration {config_for(claude[0])}
-  delay 0.6
-  -- Hold the tab itself, not its index: `tab 1 of w` is not addressable
-  -- ("Access not allowed"), and select tab wants a reference anyway.
-  set claudeTab to selected tab of w
-  set tabIds to (id of claudeTab)
+    # block_ids come back in layout order, each split's before side first.
+    panes = [
+        (windows[0]["block_ids"][0], claude[0]),
+        (windows[1]["block_ids"][0], server),
+        (windows[1]["block_ids"][1], shell),
+        (windows[1]["block_ids"][2], gitui),
+        (windows[2]["block_ids"][0], editor[0]),
+    ]
+    # Typed into the shell rather than given as the block's program: a pane
+    # started on `claude` or `runserver` would close when that exits, and these
+    # panes are meant to drop back to a prompt. The shell buffers what arrives
+    # before its first prompt, so there is nothing to wait for.
+    for block_id, pane in panes:
+        if pane.command:
+            rex_call("com.superlogical.terminal.write", {
+                "block_id": block_id, "args": {"data": pane.command + "\n"},
+            }, session=session)
 
-  set devTab to new tab in w with configuration {config_for(server)}
-  delay 0.6
-  set serverTerm to focused terminal of devTab
-  -- gitui is split off first, while the server pane still owns the full
-  -- width, so it keeps full height on the right; the shell then halves the
-  -- left column. The declared order in plan() is the geometry.
-  split serverTerm direction right with configuration {config_for(gitui)}
-  delay 0.4
-  split serverTerm direction down with configuration {config_for(shell)}
-  set tabIds to tabIds & "," & (id of devTab)
-
-  set edTab to new tab in w with configuration {config_for(editor[0])}
-  delay 0.4
-  set tabIds to tabIds & "," & (id of edTab)
-
-  select tab claudeTab
-  activate window w
-  -- Only ever fullscreen a window we just made. The Ghostty action is a
-  -- TOGGLE with no readable state, so applying it to an existing window
-  -- would take it OUT of fullscreen — the same trap the companion apps set.
-  perform action "toggle_fullscreen" on (focused terminal of (selected tab of w))
-
-  {dismiss}
-  return (id of w) & "|" & tabIds
-end tell
-"""
-    out = osa(script)
-    if "|" not in out:
-        raise GhosttyError(f"unexpected result from Ghostty: {out!r}")
-    window_id, tabs = out.split("|", 1)
-    return window_id, [t for t in tabs.split(",") if t]
+    # The last window created becomes active; the work starts in claude.
+    rex_call("session.focus_window",
+             {"window_id": windows[0]["window_id"]}, session=session)
+    return session
 
 
-def workspace_tabs(repo: Path, window_id: str = "") -> "tuple[str, list[str]]":
-    """Find an open workspace for this repo: (window id, our tab ids).
+def find_session(repo: Path, session_id: str = "") -> str:
+    """Find this repo's open workspace: its session id, or "".
 
-    Identity comes from the terminals' working directory rather than a tag —
-    Ghostty has no user-defined variables, and the directory is the truer fact
-    anyway. A run that died before saving state is still findable this way.
+    The id recorded at open time wins while it still exists. Without one — a
+    run that died before saving, or a deleted state file — a session labelled
+    with the repo name and holding our three windows is taken as ours.
     """
-    if not ghostty_running():
-        return "", []
-
-    script = f"""
-tell application "Ghostty"
-  set out to ""
-  repeat with w in windows
-    repeat with t in tabs of w
-      repeat with term in terminals of t
-        if (working directory of term) is {as_str(repo)} then
-          set out to out & (id of w) & " " & (id of t) & linefeed
-          exit repeat
-        end if
-      end repeat
-    end repeat
-  end repeat
-  return out
-end tell
-"""
     try:
-        out = osa(script)
-    except GhosttyError:
-        return "", []
-
-    windows: dict = {}
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) == 2:
-            windows.setdefault(parts[0], []).append(parts[1])
-    if not windows:
-        return "", []
-    if window_id and window_id in windows:
-        return window_id, windows[window_id]
-    first = next(iter(windows))
-    return first, windows[first]
-
-
-def raise_workspace(window_id: str) -> None:
-    """Bring the workspace forward. `open` raises the app without AppleScript;
-    only picking out the specific window needs a script."""
-    subprocess.run(["open", "-a", str(GHOSTTY_APP)], check=False)
-    if not window_id:
-        return
-    try:
-        osa(
-            'tell application "Ghostty" to activate window '
-            f"(first window whose id is {as_str(window_id)})"
-        )
-    except GhosttyError:
-        pass
+        sessions = json.loads(rex("ls", "--json")).get("sessions", [])
+    except (RexError, json.JSONDecodeError):
+        return ""
+    if session_id and any(s["session_id"] == session_id for s in sessions):
+        return session_id
+    for s in sessions:
+        if s.get("label") != repo.name:
+            continue
+        try:
+            view = rex_call("session.view", {}, session=s["session_id"])
+        except RexError:
+            continue
+        labels = {w.get("label") for w in view.get("windows", [])}
+        if set(TAB_TITLES) <= labels:
+            return s["session_id"]
+    return ""
 
 
-def close_tabs(tab_ids: "list[str]") -> int:
-    """Close exactly these tabs. Never the window.
+def show_session(session: str) -> None:
+    """Switch the Rex app to the workspace.
 
-    Ghostty has no way to address a tab by id directly — `tab of windows whose
-    id is ...` filters the WINDOWS, which silently matches nothing and closes
-    nothing — so the tabs are walked and compared. One script for all of them,
-    rather than an osascript launch each.
-
-    If they were the only tabs, Ghostty closes the emptied window itself; a
-    window you were already using keeps its own tabs and stays open.
+    This is a client action, and Rex.app refuses client actions until Remote
+    Control is turned on in its settings. The workspace exists either way;
+    only the switch is lost, so it is reported, not fatal.
     """
-    if not tab_ids:
-        return 0
-
-    wanted = "{" + ", ".join(as_str(t) for t in tab_ids) + "}"
-    script = f"""
-tell application "Ghostty"
-  set wanted to {wanted}
-  -- Close one, then rescan. AppleScript references are POSITIONAL: closing
-  -- `tab 1` renumbers everything after it, so a reference collected earlier
-  -- now points at a different tab. Collecting first and closing second still
-  -- closed two of three. Matching by id after every close is the only stable
-  -- way. Three tabs, so the rescan costs nothing.
-  set closed to 0
-  repeat
-    set hit to false
-    repeat with w in (every window)
-      repeat with t in (every tab of w)
-        if (id of t) is in wanted then
-          close tab t
-          set closed to closed + 1
-          set hit to true
-          exit repeat
-        end if
-      end repeat
-      if hit then exit repeat
-    end repeat
-    if not hit then exit repeat
-  end repeat
-  return closed
-end tell
-"""
-    before = len(surviving_tabs(tab_ids))
     try:
-        osa(script)
-    except GhosttyError:
-        pass   # closing the last tab takes the window with it, which the
-               # script can report as an error after the work is done
-    return before - len(surviving_tabs(tab_ids))
+        rex("do", "session.select", f"session_id={session}")
+    except RexError as error:
+        print(f"trmrdev: could not switch Rex to the workspace ({error})",
+              file=sys.stderr)
 
 
-def surviving_tabs(tab_ids: "list[str]") -> "list[str]":
-    """Which of these tab ids Ghostty still has.
-
-    The close script's own return value is not trustworthy: closing the last
-    tab closes the window under it, and the script can fail *after* doing the
-    work — which reported nothing closed while three tabs had gone. Counting
-    before and after is the honest measure.
-    """
-    if not tab_ids or not ghostty_running():
-        return []
-    wanted = "{" + ", ".join(as_str(t) for t in tab_ids) + "}"
-    script = f"""
-tell application "Ghostty"
-  set found to ""
-  repeat with w in (every window)
-    repeat with t in (every tab of w)
-      if (id of t) is in {wanted} then set found to found & (id of t) & linefeed
-    end repeat
-  end repeat
-  return found
-end tell
-"""
+def kill_session(session: str) -> bool:
     try:
-        return [x for x in osa(script).splitlines() if x.strip()]
-    except GhosttyError:
-        return []
+        rex("kill", session)
+        return True
+    except RexError:
+        return False
 
 
 # --------------------------------------------------------------------- main
@@ -787,35 +701,37 @@ def main() -> None:
     # usefully while the workspace is being set up.
     launched = start_desktop_apps(repo)
 
-    we_launched = ensure_ghostty()
+    ensure_rex()
 
-    window_id, existing = workspace_tabs(repo)
-    if existing:
-        raise_workspace(window_id)
-        made = existing
+    state = load_state()
+    entry = state.get(str(repo), {})
+
+    session = find_session(repo, entry.get("session", ""))
+    if session:
         print(f"trmrdev: {repo.name} workspace already up, raising it", file=sys.stderr)
     else:
         try:
-            window_id, made = build(layout, repo, drop_startup_window=we_launched)
-        except GhosttyError as error:
-            die(f"Ghostty refused to build the workspace: {error}")
+            session = build(layout, repo)
+        except (RexError, KeyError, IndexError, json.JSONDecodeError) as error:
+            die(f"Rex refused to build the workspace: {error}")
 
     # Record what is open so --pack-up can undo exactly this. Re-opening merges
     # rather than overwrites: the second run launches nothing, and forgetting
     # what the first run started would strand those apps open forever.
-    state = load_state()
-    entry = state.get(str(repo), {})
     entry["launched"] = sorted(set(entry.get("launched", [])) | set(launched))
-    entry["tabs"] = made or entry.get("tabs", [])
-    entry["window"] = window_id or entry.get("window", "")
+    entry["session"] = session
+    # Keys from the Ghostty era name tabs that no longer exist.
+    entry.pop("tabs", None)
+    entry.pop("window", None)
     entry["opened"] = entry.get("opened") or time.strftime("%Y-%m-%d %H:%M:%S")
     state[str(repo)] = entry
     save_state(state)
 
     fullscreen_desktop_apps()
     # Fullscreening the companions left the screen on Slack's Space; come back
-    # to the terminal, which is where the work starts.
-    subprocess.run(["open", "-a", str(GHOSTTY_APP)], check=False)
+    # to the terminal, which is where the work starts, and onto this session.
+    subprocess.run(["open", "-a", str(REX_APP)], check=False, env=clean_env())
+    show_session(session)
 
 
 
@@ -838,14 +754,12 @@ def pack_up_workspace(repo: Path) -> None:
         except ProcessLookupError:
             pass
 
-    tab_ids = list(entry.get("tabs", [])) if entry else []
-    # No record does not mean nothing is open: a workspace built before state
-    # tracking, or by a run that died before saving, still has real tabs. Ask
-    # Ghostty which of its terminals sit in this repo.
-    if not tab_ids:
-        _, tab_ids = workspace_tabs(repo, entry.get("window", "") if entry else "")
-
-    tabs_closed = close_tabs(tab_ids)
+    # No record does not mean nothing is open: a run that died before saving
+    # still left a real session. find_session falls back to the repo label.
+    session = find_session(repo, entry.get("session", "") if entry else "")
+    # The whole session goes: every tab and pane in it, including any you
+    # added — it is this repo's workspace, not a shared window.
+    session_closed = bool(session) and kill_session(session)
 
     # Quit only what this workspace started, and only once no other workspace
     # is still relying on it. Apps are machine-wide but workspaces are not, so
@@ -865,13 +779,13 @@ def pack_up_workspace(repo: Path) -> None:
 
     save_state(state)
 
-    if not (entry or tabs_closed or servers):
+    if not (entry or session_closed or servers):
         print(f"trmrdev: nothing open for {repo.name}", file=sys.stderr)
         return
 
     did = []
-    if tabs_closed:
-        did.append(f"{tabs_closed} tab{'s' if tabs_closed > 1 else ''}")
+    if session_closed:
+        did.append("the Rex session")
     if servers:
         did.append(f"{len(servers)} dev server{'s' if len(servers) > 1 else ''}")
     if quit_names:
