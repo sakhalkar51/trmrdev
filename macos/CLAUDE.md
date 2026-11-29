@@ -11,7 +11,7 @@ make clean      # nothing to remove; kept so the verb exists
 make eza        # install the eza catppuccin theme (install calls it)
 make zshrc      # re-splice the ~/.zshrc block (install calls it)
 make link       # relink $(brew --prefix)/bin/trmrdev and bin/rex (install calls it)
-make app        # build ~/Applications/trmrdev.app, the Spotlight entry (install calls it)
+make app        # build ~/Applications/trmrdev.app, the Spotlight entry (install calls it; Swift + App Intents with Xcode, AppleScript picker without)
 
 trmrdev -nu | --no-upgrade      # pick a repo with fzf, launch the workspace
 trmrdev -nu --repo X            # skip the picker; X is a name under ~/dev or a full path
@@ -55,7 +55,7 @@ The single most load-bearing decision, and the reason for two languages:
 
 ## Architecture
 
-Five artifacts, each with one job:
+Six artifacts, each with one job:
 
 | File | Role |
 |---|---|
@@ -64,6 +64,7 @@ Five artifacts, each with one job:
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
 | `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
+| `spotlight/` | The Swift `trmrdev.app`: `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill, each with a `Repo` parameter) and, on a normal open, runs the picker above, bundled as `Picker.scpt`. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why
 `make clean` has nothing to remove.
@@ -150,9 +151,13 @@ non-obvious comments exist because the naive version was wrong:
   `~/.zshrc` whenever a byte moves, and appends the block when the markers are
   absent. The `BEGIN_MARK`/`END_MARK` in the Makefile must stay byte-identical
   to the first and last lines of `zshrc-block.zsh`.
-- **`make app`** rebuilds only when `trmrdev.applescript` is newer than the
-  app. The app is ad-hoc signed and macOS ties its Accessibility grant to that
-  signature, so a rebuild on every install would silently revoke the grant.
+- **`make app`** rebuilds only when `trmrdev.applescript` or `spotlight/`
+  is newer than the app. The app is ad-hoc signed and macOS ties its
+  Accessibility grant to that signature, so a rebuild on every install would
+  silently revoke the grant.
+- **The picker runs only on a user open.** The Swift app shows it from the
+  "open application" Apple event, which a launch to perform an intent does
+  not send, so a Tab action never pops the picker up.
 - **`make link`** refuses to overwrite a non-symlink; **`make install`** never
   touches an existing `~/.config/nvim`.
 - **`--kill` ends the repo's session and nothing else.** Every tab and pane

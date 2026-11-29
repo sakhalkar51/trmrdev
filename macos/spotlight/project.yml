@@ -1,0 +1,40 @@
+# trmrdev.app — the Spotlight entry, as a Swift app so it can declare App
+# Intents: Spotlight lists an app's intents after Tab, and an AppleScript app
+# cannot have any.
+#
+# Built by `make app` (xcodegen, then xcodebuild); not opened in Xcode by hand.
+# TRMRDEV_LAUNCHER is passed on the xcodebuild command line and lands in the
+# Info.plist, which is how the intents find the launcher. Picker.scpt is the
+# compiled trmrdev.applescript, written into build/ by the Makefile first.
+name: trmrdev
+options:
+  bundleIdPrefix: local.trmrdev
+  deploymentTarget:
+    macOS: "26.0"
+targets:
+  trmrdev:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      - path: build/Picker.scpt
+        buildPhase: resources
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleName: trmrdev
+        CFBundleDisplayName: trmrdev
+        CFBundleShortVersionString: "1.0"
+        LSApplicationCategoryType: public.app-category.developer-tools
+        TrmrdevLauncher: $(TRMRDEV_LAUNCHER)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.trmrdev.app
+        PRODUCT_NAME: trmrdev
+        SWIFT_VERSION: "6.0"
+        # Ad-hoc: no Apple account is needed to build or run it locally.
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: NO
+        GENERATE_INFOPLIST_FILE: NO

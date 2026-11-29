@@ -38,13 +38,20 @@ exec zsh          # pick up the shell config
 trmrdev -nu       # pick a repo with fzf and launch
 ```
 
-Or from anywhere: **Cmd-Space, type `trmrdev`**, pick a repo from the list.
+Or from anywhere: **Cmd-Space, type `trmrdev`**:
+
+- **Tab** lists its actions — **Set Up**, **Suspend**, **Kill** — each
+  asking for a repo, open workspaces first.
+- **Return** opens the picker, a list of repos.
 Workspaces already open are marked `— open` or `— suspended`; picking one
 offers to set it up again (the same idempotent setup: raise it, relaunch what
 is missing, resume it if suspended), suspend it, or kill it. It is keyboard only: arrows or typing to
 select, Return to confirm, Esc to cancel.
-`make install` builds that app at `~/Applications/trmrdev.app` from
-`trmrdev.applescript`; edit the source and run `make app` to rebuild it.
+`make install` builds that app at `~/Applications/trmrdev.app`. The Tab
+actions are App Intents, which only Xcode can build: with Xcode installed it
+is the Swift app in `spotlight/`, which carries the picker inside it; without,
+it is the picker alone. Edit `trmrdev.applescript` (the picker) or
+`spotlight/` and run `make app` to rebuild.
 
 | Command | Does |
 |---|---|
@@ -149,7 +156,8 @@ Makefile          install · check · clean, in shell
 manifest.txt      the dependency list
 zshrc-block.zsh   the managed ~/.zshrc block
 trmrdev.py        the launcher
-trmrdev.applescript  the Spotlight app's source (make app)
+trmrdev.applescript  the Spotlight picker (make app)
+spotlight/        the Spotlight app's Tab actions, in Swift (make app; needs Xcode)
 (no venv — Rex is driven by its own CLI)
 ```
 

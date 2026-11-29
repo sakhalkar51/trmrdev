@@ -15,6 +15,7 @@ formula glow                     markdown preview and ctrl-g in fzf
 formula bat                      file preview in ctrl-t; alias cat
 formula eza                      tree preview in ctrl-t and alt-c; alias ls
 formula fd                       the list behind ctrl-t, alt-c and completion
+formula xcodegen                 generates the Spotlight app's Xcode project (make app; needs Xcode)
 
 # -- what ~/.zshrc runs on every shell startup
 formula zsh-autosuggestions      .zshrc sources it at startup

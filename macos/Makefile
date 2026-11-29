@@ -24,6 +24,13 @@ BLOCK      := $(HERE)/zshrc-block.zsh
 APP_SRC    := $(HERE)/trmrdev.applescript
 # Spotlight indexes ~/Applications, so an app there is reachable with Cmd-Space.
 APP        := $(HOME)/Applications/trmrdev.app
+# With Xcode, the app is the Swift one in spotlight/, which adds the App
+# Intents Spotlight lists after Tab; without, it is the AppleScript picker
+# alone. DEVELOPER_DIR points the build at Xcode without `xcode-select -s`,
+# which needs sudo.
+SPOTLIGHT  := $(HERE)/spotlight
+XCODE_DEV  := /Applications/Xcode.app/Contents/Developer
+SWIFT_SRC  := $(SPOTLIGHT)/project.yml $(wildcard $(SPOTLIGHT)/Sources/*.swift)
 MANIFEST   := $(HERE)/manifest.txt
 NVIM_OVERLAY := $(HERE)/nvim
 # Rex is not in Homebrew: it is installed by hand, and its CLI ships inside
@@ -111,7 +118,8 @@ check:
 	else \
 	  printf '  %s  %-9s %-30s %s\n' 'MISSING' config zshrc-block '$(ZSHRC)'; miss=$$((miss+1)); \
 	fi; \
-	if [ -d '$(APP)' ] && osadecompile '$(APP)/Contents/Resources/Scripts/main.scpt' 2>/dev/null | grep -qF '"$(LAUNCHER)"'; then \
+	if [ "$$(/usr/libexec/PlistBuddy -c 'Print :TrmrdevLauncher' '$(APP)/Contents/Info.plist' 2>/dev/null)" = '$(LAUNCHER)' ] \
+	   || osadecompile '$(APP)/Contents/Resources/Scripts/main.scpt' 2>/dev/null | grep -qF '"$(LAUNCHER)"'; then \
 	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config trmrdev.app '$(APP)'; \
 	else \
 	  printf '  %s  %-9s %-30s %s\n' 'MISSING' config trmrdev.app 'the Spotlight entry: make app'; miss=$$((miss+1)); \
@@ -235,17 +243,34 @@ link:
 	  ln -sf '$(REX_CLI)' "$$rexlink"; echo "make: linked $$rexlink"; \
 	fi
 
-# The Spotlight entry. Rebuilt only when its source changes, not on every
+# The Spotlight entry: the Swift app when Xcode is installed, else the
+# AppleScript picker alone. Rebuilt only when its sources change, not on every
 # install: the app is ad-hoc signed, and macOS ties an Accessibility grant to
 # that exact signature, so a needless rebuild would silently revoke it.
 app: $(APP)
 
-$(APP): $(APP_SRC)
-	@mkdir -p '$(dir $(APP))'
-	@sed 's|@LAUNCHER@|$(LAUNCHER)|' '$(APP_SRC)' > '$(APP_SRC).build'
-	@rm -rf '$(APP)'
-	@osacompile -o '$(APP)' '$(APP_SRC).build'; rc=$$?; rm -f '$(APP_SRC).build'; exit $$rc
-	@echo 'make: built $(APP) — Cmd-Space, trmrdev'
+$(APP): $(APP_SRC) $(SWIFT_SRC)
+	@mkdir -p '$(dir $(APP))' '$(SPOTLIGHT)/build'
+	@sed 's|@LAUNCHER@|$(LAUNCHER)|' '$(APP_SRC)' > '$(SPOTLIGHT)/build/picker.applescript'
+	@set -e; \
+	if [ -d '$(XCODE_DEV)' ] && command -v xcodegen >/dev/null 2>&1; then \
+	  osacompile -o '$(SPOTLIGHT)/build/Picker.scpt' '$(SPOTLIGHT)/build/picker.applescript'; \
+	  cd '$(SPOTLIGHT)' && xcodegen generate --quiet; \
+	  DEVELOPER_DIR='$(XCODE_DEV)' xcodebuild -quiet -project '$(SPOTLIGHT)/trmrdev.xcodeproj' \
+	    -scheme trmrdev -destination 'generic/platform=macOS' -configuration Release -derivedDataPath '$(SPOTLIGHT)/build/dd' \
+	    TRMRDEV_LAUNCHER='$(LAUNCHER)' build; \
+	  rm -rf '$(APP)'; \
+	  ditto '$(SPOTLIGHT)/build/dd/Build/Products/Release/trmrdev.app' '$(APP)'; \
+	  echo 'make: built $(APP) — Cmd-Space, trmrdev: Return for the picker, Tab for Set Up / Suspend / Kill'; \
+	else \
+	  rm -rf '$(APP)'; \
+	  osacompile -o '$(APP)' '$(SPOTLIGHT)/build/picker.applescript'; \
+	  echo 'make: built $(APP) as the AppleScript picker — install Xcode and xcodegen for Spotlight Tab actions'; \
+	fi
+	@# Register it now, so Spotlight indexes the app and its intents without
+	@# waiting for its next pass.
+	@/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f '$(APP)' >/dev/null 2>&1 || true
+	@mdimport '$(APP)' >/dev/null 2>&1 || true
 
 clean:
 	@echo 'nothing to clean: the tool has no build output'
