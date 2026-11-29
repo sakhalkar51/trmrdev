@@ -109,13 +109,16 @@ struct RepoQuery: EntityStringQuery {
 
     /// Open workspaces first: they are what Suspend and Kill act on, and the
     /// likeliest target of Set up again.
+    /// The repos the window would show: hidden ones are left out here too.
     func suggestedEntities() async throws -> [Repo] {
-        let repos = Repo.all()
+        let hidden = HiddenRepos.load()
+        let repos = Repo.all().filter { !hidden.contains($0.id) }
         return repos.filter { $0.state != nil } + repos.filter { $0.state == nil }
     }
 
     func entities(matching string: String) async throws -> [Repo] {
-        Repo.all().filter { $0.id.localizedCaseInsensitiveContains(string) }
+        let hidden = HiddenRepos.load()
+        return Repo.all().filter { !hidden.contains($0.id) && $0.id.localizedCaseInsensitiveContains(string) }
     }
 }
 

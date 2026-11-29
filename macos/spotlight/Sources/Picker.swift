@@ -9,6 +9,8 @@
 //   Return       choose the selected row
 //   Backspace    back from an open repo's actions
 //   Tab ⇧Tab     move through the rows
+//   ⌘E           edit mode: choose which repos to show (Return, Space or the
+//                row's button toggles one; ⌘E again or Done to finish)
 //   Esc          nothing (closing is ⌘W / ⌘Q, from the menu bar)
 //
 // With the mouse, a click only selects a row; each row's button acts. Every
@@ -100,6 +102,11 @@ final class PickerModel {
     /// action, the actions list that had focus is gone, and nothing else
     /// would claim it.
     var focusRequest = 0
+    /// Edit mode: every folder is listed, and choosing one shows or hides
+    /// it instead of acting on it.
+    var editing = false
+    /// The folders left out of the list; edited here, kept in HiddenRepos.
+    var hidden = HiddenRepos.load()
 
     /// Opens the window; set by the view, which has the environment's
     /// action. Valid after the window closes, so an intent can reopen it.
@@ -115,21 +122,28 @@ final class PickerModel {
         }
     }
 
-    /// Repos in scope and matching the search, open ones first.
+    /// Repos in scope and matching the search, open ones first. In edit
+    /// mode, every folder, hidden ones included, in name order.
     var visibleRepos: [Repo] {
-        let inScope = repos.filter { scope?.applies(to: $0) ?? true }
+        if editing {
+            return query.isEmpty ? repos
+                : repos.filter { $0.id.localizedCaseInsensitiveContains(query) }
+        }
+        let inScope = repos.filter { !hidden.contains($0.id) && (scope?.applies(to: $0) ?? true) }
         let matching = query.isEmpty ? inScope
             : inScope.filter { $0.id.localizedCaseInsensitiveContains(query) }
         return matching.filter { $0.state != nil } + matching.filter { $0.state == nil }
     }
 
     var subtitle: String {
+        if editing { return "Choose which repos to show" }
         if let scope { return "\(scope.title) which workspace?" }
         return "Open a workspace"
     }
 
     /// What a repo row's button says: what choosing that row will do.
     func buttonTitle(for repo: Repo) -> String {
+        if editing { return hidden.contains(repo.id) ? "Show" : "Hide" }
         if let scope { return scope.title }
         return repo.state == nil ? WorkspaceAction.setUp.title : "Actions"
     }
@@ -138,7 +152,9 @@ final class PickerModel {
     func choose(_ repo: Repo) {
         guard !busy else { return }
         selection = repo.id
-        if let scope {
+        if editing {
+            toggleHidden(repo)
+        } else if let scope {
             run(scope, on: repo)
         } else if repo.state == nil {
             run(.setUp, on: repo)
@@ -150,6 +166,24 @@ final class PickerModel {
 
     func chooseSelected() {
         if let repo = visibleRepos.first(where: { $0.id == selection }) { choose(repo) }
+    }
+
+    func toggleHidden(_ repo: Repo) {
+        if hidden.contains(repo.id) { hidden.remove(repo.id) } else { hidden.insert(repo.id) }
+        HiddenRepos.save(hidden)
+    }
+
+    /// ⌘E, or the toolbar's Edit / Done.
+    func toggleEditing() {
+        guard !busy else { return }
+        editing.toggle()
+        scope = nil
+        query = ""
+        path = []
+        if !visibleRepos.contains(where: { $0.id == selection }) {
+            selection = visibleRepos.first?.id
+        }
+        focusRequest += 1
     }
 
     /// Tab / ⇧Tab through the repos, wrapping.
@@ -223,6 +257,11 @@ struct PickerView: View {
         .navigationTitle("trmrdev")
         .navigationSubtitle(model.subtitle)
         .toolbar {
+            ToolbarItem {
+                Button(model.editing ? "Done" : "Edit") { model.toggleEditing() }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .disabled(model.busy)
+            }
             if model.scope != nil {
                 ToolbarItem {
                     Button("Show All") { model.scope = nil; model.reload() }
@@ -245,11 +284,18 @@ struct RepoList: View {
     var body: some View {
         List(model.visibleRepos, selection: $model.selection) { repo in
             HStack(spacing: 12) {
-                Label(repo.id, systemImage: "folder")
+                Label(repo.id, systemImage: model.editing
+                      ? (model.hidden.contains(repo.id) ? "eye.slash" : "eye") : "folder")
                     .font(.title3)
+                    // Hidden ones are dimmed, and say so: never by look alone.
+                    .opacity(model.editing && model.hidden.contains(repo.id) ? 0.5 : 1)
                 Spacer()
-                // A symbol and a word, never colour alone.
-                if let state = repo.state {
+                if model.editing {
+                    Text(model.hidden.contains(repo.id) ? "hidden" : "shown")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                } else if let state = repo.state {
+                    // A symbol and a word, never colour alone.
                     Label(state, systemImage: state == "open" ? "play.circle.fill" : "pause.circle.fill")
                         .font(.body)
                         .foregroundStyle(.secondary)
@@ -257,6 +303,8 @@ struct RepoList: View {
                 RowButton(title: model.buttonTitle(for: repo),
                           loading: model.running?.repo == repo.id,
                           disabled: model.busy) { model.choose(repo) }
+                    // Show and Hide swap widths; fixed so the column stays put.
+                    .frame(minWidth: model.editing ? 80 : nil)
             }
             .imageScale(.large)
             .padding(12)   // the same on all four sides
@@ -278,6 +326,12 @@ struct RepoList: View {
             return .handled
         }
         .onKeyPress(.escape) { .handled }
+        // Space toggles too, in edit mode, as in any checklist.
+        .onKeyPress(.space) {
+            guard model.editing else { return .ignored }
+            model.chooseSelected()
+            return .handled
+        }
         // Return in the search field chooses the selected row too.
         .onSubmit(of: .search) { model.chooseSelected() }
         .onAppear { focused = true }

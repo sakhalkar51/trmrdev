@@ -49,7 +49,9 @@ Or use the **trmrdev app**: from the Dock, or **Cmd-Space, type `trmrdev`**.
   open or suspended repo shows its actions: set up again, suspend, kill.
   With the mouse, clicking a row only selects it; each row's button (Set up,
   Actions, or the action's name) is what acts. After an action the window
-  stays, refreshed, and a macOS notification says what happened. ⌘W closes the window
+  stays, refreshed, and a macOS notification says what happened. **Edit**
+  (⌘E) lists every folder in `~/dev` to choose which ones the app shows:
+  Return, Space or a row's button toggles one; ⌘E or Done finishes. ⌘W closes the window
   and ⌘Q quits, from the menu bar like any app; Esc does nothing.
 - **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Without a
   repo, one opens the window narrowed to the repos it applies to; with one,

@@ -180,7 +180,14 @@ non-obvious comments exist because the naive version was wrong:
   shows what it did. After any action the list is refreshed, the repo just
   acted on stays selected, and a macOS notification (`Sources/Notifier.swift`)
   says what happened, or what failed. Companion apps launch in the
-  background (`open -g`, and fullscreen without raising them).
+  background (`open -g`, and fullscreen without raising them); since an
+  app can still raise itself once loaded (Slack does), the launcher leaves
+  a detached watcher (`--guard-focus`, internal) that for 20 seconds puts
+  Rex back in front if one of the apps it just started comes forward.
+- **Edit mode chooses the app's repos.** ⌘E lists every folder; toggling
+  one saves it in the app's own preferences (`Sources/HiddenRepos.swift`).
+  Hidden repos leave the window and the Tab actions' repo choices; the
+  launcher and its fzf picker are unaffected.
 - **`make link`** refuses to overwrite a non-symlink; **`make install`** never
   touches an existing `~/.config/nvim`.
 - **`--kill` ends the repo's session and nothing else.** Every tab and pane
