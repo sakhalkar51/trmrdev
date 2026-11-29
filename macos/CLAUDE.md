@@ -63,8 +63,8 @@ Six artifacts, each with one job:
 | `manifest.txt` | `<kind> <name> <why>` per line. Read by *both* `check` and `install` via the same `while read` loop — adding a dependency means one line here and nothing else. |
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
-| `trmrdev.applescript` | Source of `/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
-| `spotlight/` | The Swift `trmrdev.app`: `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill, each with a `Repo` parameter) and, on a normal open, runs the picker above, bundled as `Picker.scpt`. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
+| `trmrdev.applescript` | The fallback `/Applications/trmrdev.app`, built only without Xcode: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
+| `spotlight/` | The Swift `trmrdev.app`. `Sources/Picker.swift` is the picker: a SwiftUI panel on an `NSGlassEffectView` (Liquid Glass), keyboard only, shown on a normal open. `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill). Their `Repo` parameter is optional and they open the app: Spotlight runs a Tab action with no repo and no screen to ask on, so a required parameter is silently denied and nothing happens — given no repo, an action opens the picker narrowed to it instead. Repo states are a symbol and a word, never colour alone. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why
 `make clean` has nothing to remove.
@@ -155,9 +155,11 @@ non-obvious comments exist because the naive version was wrong:
   is newer than the app. The app is ad-hoc signed and macOS ties its
   Accessibility grant to that signature, so a rebuild on every install would
   silently revoke the grant.
-- **The picker runs only on a user open.** The Swift app shows it from the
-  "open application" Apple event, which a launch to perform an intent does
-  not send, so a Tab action never pops the picker up.
+- **One picker at a time.** A normal open shows the full picker from the
+  "open application" Apple event; an intent arriving as well narrows that
+  same panel, or closes it when the intent already has its repo. The app is
+  an accessory (no Dock icon) and quits once the panel closes or the action
+  is done.
 - **`make link`** refuses to overwrite a non-symlink; **`make install`** never
   touches an existing `~/.config/nvim`.
 - **`--kill` ends the repo's session and nothing else.** Every tab and pane

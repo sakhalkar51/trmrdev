@@ -2,13 +2,15 @@
 //
 // Two ways in, one launcher behind both:
 //
-//   Cmd-Space, trmrdev, Return   the app opens and runs the bundled picker
-//                                (Picker.scpt, compiled from
-//                                trmrdev.applescript): keyboard-only lists.
+//   Cmd-Space, trmrdev, Return   the app opens on the picker (Picker.swift):
+//                                a keyboard-only Liquid Glass panel.
 //   Cmd-Space, trmrdev, Tab      Spotlight lists the App Intents below —
-//                                Set up, Suspend, Kill — each asking for a
-//                                repo. That list is why this is Swift: an
-//                                AppleScript app cannot declare intents.
+//                                Set up, Suspend, Kill. Given a repo, one
+//                                runs at once; given none, which is what Tab
+//                                does, it opens the picker narrowed to that
+//                                action. An action never asks for its repo
+//                                itself: Spotlight runs it with no screen to
+//                                ask on, and the request is silently denied.
 //
 // Every action is `trmrdev.py` with flags; nothing here knows how a workspace
 // is built. The launcher's path is baked into Info.plist (TrmrdevLauncher)
@@ -70,7 +72,7 @@ enum Launcher {
 // MARK: - Repos
 
 /// A directory under ~/dev — the same set the picker and `trmrdev` offer.
-struct Repo: AppEntity {
+struct Repo: AppEntity, Equatable {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Repo"
     static let defaultQuery = RepoQuery()
 
@@ -117,16 +119,36 @@ struct RepoQuery: EntityStringQuery {
 
 // MARK: - Intents
 
+/// Run `action` on `repo`, or, with no repo, open the picker narrowed to it.
+/// The app comes forward for either (openAppWhenRun), because the picker
+/// needs a screen; with a repo the app quits once the action is done.
+@MainActor
+func perform(_ action: WorkspaceAction, on repo: Repo?) async throws {
+    AppState.intentsRunning += 1
+    defer { AppState.intentsRunning -= 1 }
+    guard let repo else {
+        PickerController.shared.show(scope: action)
+        return
+    }
+    // A full picker the launch itself opened is not wanted when the action
+    // already knows its repo.
+    if PickerController.shared.isShowing { PickerController.shared.close() }
+    let flag = action.rawValue
+    _ = try await Task.detached { try Launcher.run([flag, "--repo", repo.id]) }.value
+    AppState.quitWhenIdle()
+}
+
 struct SetUpWorkspace: AppIntent {
     static let title: LocalizedStringResource = "Set Up Workspace"
     static let description = IntentDescription(
         "Open the repo's workspace in Rex, or converge it if it is open: closed tabs and panes come back, a suspended one resumes.")
+    static let openAppWhenRun = true
 
-    @Parameter(title: "Repo") var repo: Repo
+    @Parameter(title: "Repo") var repo: Repo?
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        try Launcher.run(["--no-upgrade", "--repo", repo.id])
-        return .result(dialog: "\(repo.id) is set up.")
+    @MainActor func perform() async throws -> some IntentResult {
+        try await trmrdev.perform(.setUp, on: repo)
+        return .result()
     }
 }
 
@@ -134,12 +156,13 @@ struct SuspendWorkspace: AppIntent {
     static let title: LocalizedStringResource = "Suspend Workspace"
     static let description = IntentDescription(
         "Stop the repo's dev servers and the apps trmrdev started, keeping the Rex session for the next set up.")
+    static let openAppWhenRun = true
 
-    @Parameter(title: "Repo") var repo: Repo
+    @Parameter(title: "Repo") var repo: Repo?
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        try Launcher.run(["--suspend", "--repo", repo.id])
-        return .result(dialog: "\(repo.id) is suspended.")
+    @MainActor func perform() async throws -> some IntentResult {
+        try await trmrdev.perform(.suspend, on: repo)
+        return .result()
     }
 }
 
@@ -147,12 +170,13 @@ struct KillWorkspace: AppIntent {
     static let title: LocalizedStringResource = "Kill Workspace"
     static let description = IntentDescription(
         "Suspend the repo's workspace and end its Rex session, with every tab and pane in it.")
+    static let openAppWhenRun = true
 
-    @Parameter(title: "Repo") var repo: Repo
+    @Parameter(title: "Repo") var repo: Repo?
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        try Launcher.run(["--kill", "--repo", repo.id])
-        return .result(dialog: "\(repo.id) is killed.")
+    @MainActor func perform() async throws -> some IntentResult {
+        try await trmrdev.perform(.kill, on: repo)
+        return .result()
     }
 }
 
@@ -173,45 +197,46 @@ struct TrmrdevShortcuts: AppShortcutsProvider {
 
 // MARK: - Opening the app
 
-/// Opening the app runs the picker and quits. A launch that is not the user
-/// opening it — the system starting the app to perform an intent — sends no
-/// "open application" event, and gets no picker.
+/// The app lives only while it has something to show or do: it quits when
+/// the picker closes, or when an intent run with a repo is done.
+@MainActor
+enum AppState {
+    static var intentsRunning = 0
+
+    static func quitWhenIdle() {
+        // Later, not now: an intent's result must reach the system before the
+        // process goes, and a picker may have opened meanwhile.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if intentsRunning == 0 && !PickerController.shared.isShowing {
+                NSApp.terminate(nil)
+            }
+        }
+    }
+}
+
+/// Opening the app shows the full picker. An intent that arrives as well —
+/// opening the app to run one can send the same "open application" event —
+/// either re-scopes that picker or runs and leaves it to close.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var pickerShown = false
-
     func applicationWillFinishLaunching(_ notification: Notification) {
-        NSAppleEventManager.shared().setEventHandler(
-            self, andSelector: #selector(openApplication(_:reply:)),
-            forEventClass: AEEventClass(kCoreEventClass),
-            andEventID: AEEventID(kAEOpenApplication))
-        NSAppleEventManager.shared().setEventHandler(
-            self, andSelector: #selector(openApplication(_:reply:)),
-            forEventClass: AEEventClass(kCoreEventClass),
-            andEventID: AEEventID(kAEReopenApplication))
+        for event in [kAEOpenApplication, kAEReopenApplication] {
+            NSAppleEventManager.shared().setEventHandler(
+                self, andSelector: #selector(openApplication(_:reply:)),
+                forEventClass: AEEventClass(kCoreEventClass),
+                andEventID: AEEventID(event))
+        }
+        PickerController.shared.onClose = { AppState.quitWhenIdle() }
     }
 
     @objc func openApplication(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        guard !pickerShown else { return }
-        pickerShown = true
-        // Let launch finish before the picker takes over the run loop.
-        DispatchQueue.main.async { self.runPicker() }
-    }
-
-    private func runPicker() {
-        NSApp.activate()
-        guard let url = Bundle.main.url(forResource: "Picker", withExtension: "scpt"),
-              let script = NSAppleScript(contentsOf: url, error: nil) else {
-            let alert = NSAlert()
-            alert.messageText = "trmrdev: the picker is missing from the app"
-            alert.informativeText = "Rebuild it with `make app`."
-            alert.runModal()
-            NSApp.terminate(nil)
-            return
+        // Give an intent that launched the app a moment to claim the picker
+        // with its own scope first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            if AppState.intentsRunning == 0 && !PickerController.shared.isShowing {
+                PickerController.shared.show(scope: nil)
+            }
         }
-        var error: NSDictionary?
-        script.executeAndReturnError(&error)
-        NSApp.terminate(nil)
     }
 }
 
@@ -221,7 +246,9 @@ struct TrmrdevMain {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.regular)
+        // An accessory app: no Dock icon or menu bar of its own, like a panel
+        // summoned from Spotlight should be.
+        app.setActivationPolicy(.accessory)
         app.run()
     }
 }

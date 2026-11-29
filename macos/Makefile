@@ -264,7 +264,6 @@ $(APP): $(APP_SRC) $(SWIFT_SRC)
 	@sed 's|@LAUNCHER@|$(LAUNCHER)|' '$(APP_SRC)' > '$(SPOTLIGHT)/build/picker.applescript'
 	@set -e; \
 	if [ -d '$(XCODE_DEV)' ] && command -v xcodegen >/dev/null 2>&1; then \
-	  osacompile -o '$(SPOTLIGHT)/build/Picker.scpt' '$(SPOTLIGHT)/build/picker.applescript'; \
 	  cd '$(SPOTLIGHT)' && xcodegen generate --quiet; \
 	  DEVELOPER_DIR='$(XCODE_DEV)' xcodebuild -quiet -project '$(SPOTLIGHT)/trmrdev.xcodeproj' \
 	    -scheme trmrdev -destination 'generic/platform=macOS' -configuration Release -derivedDataPath '$(SPOTLIGHT)/build/dd' \

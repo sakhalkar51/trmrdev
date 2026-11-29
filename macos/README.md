@@ -40,13 +40,16 @@ trmrdev -nu       # pick a repo with fzf and launch
 
 Or from anywhere: **Cmd-Space, type `trmrdev`**:
 
-- **Tab** lists its actions — **Set Up**, **Suspend**, **Kill** — each
-  asking for a repo, open workspaces first.
-- **Return** opens the picker, a list of repos.
-Workspaces already open are marked `— open` or `— suspended`; picking one
-offers to set it up again (the same idempotent setup: raise it, relaunch what
-is missing, resume it if suspended), suspend it, or kill it. It is keyboard only: arrows or typing to
-select, Return to confirm, Esc to cancel.
+- **Return** opens the picker: a Liquid Glass panel listing every repo, open
+  and suspended ones first and labelled. Type to filter, arrows to move,
+  Return to choose, Esc to go back or close. Choosing an open or suspended
+  one shows its actions: set up again, suspend, kill.
+- **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Each opens
+  the same panel narrowed to the repos it applies to.
+"Set up again" is the same idempotent setup as opening: it raises the
+workspace, puts back what is missing and resumes it if suspended. Without
+Xcode, the app is the older AppleScript picker, `trmrdev.applescript`: the
+same choices in plain system lists, and no Tab actions.
 `make install` builds that app at `/Applications/trmrdev.app`. The Tab
 actions are App Intents, which only Xcode can build: with Xcode installed it
 is the Swift app in `spotlight/`, which carries the picker inside it; without,

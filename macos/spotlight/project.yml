@@ -4,8 +4,8 @@
 #
 # Built by `make app` (xcodegen, then xcodebuild); not opened in Xcode by hand.
 # TRMRDEV_LAUNCHER is passed on the xcodebuild command line and lands in the
-# Info.plist, which is how the intents find the launcher. Picker.scpt is the
-# compiled trmrdev.applescript, written into build/ by the Makefile first.
+# Info.plist, which is how the app finds the launcher. The picker is SwiftUI
+# (Sources/Picker.swift); trmrdev.applescript is only the no-Xcode fallback.
 name: trmrdev
 options:
   bundleIdPrefix: local.trmrdev
@@ -17,8 +17,6 @@ targets:
     platform: macOS
     sources:
       - path: Sources
-      - path: build/Picker.scpt
-        buildPhase: resources
       # The app icon: tirimiri, whom trmrdev is named after, drawn as an
       # icon rather than photographed — a sleeping calico, mostly white, with
       # orange over her left ear and black over her right. An Icon Composer
