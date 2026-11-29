@@ -120,8 +120,8 @@ if [[ -n $HOMEBREW_PREFIX && -r $HOMEBREW_PREFIX/opt/mysql-client/lib/pkgconfig/
   export MYSQLCLIENT_CFLAGS="$(pkg-config --cflags mysqlclient)"
 fi
 
-# One theme everywhere. bat and Rex ship catppuccin built in, so these
-# only have to be selected; eza reads ~/.config/eza/theme.yml, which
+# One theme for the shell tools. bat ships catppuccin built in, so it
+# only has to be selected; eza reads ~/.config/eza/theme.yml, which
 # `make install` writes. glow is the exception — catppuccin publishes only a
 # whiskers template for it, no built style — so its previews stay on the
 # built-in dark style.

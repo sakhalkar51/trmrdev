@@ -125,8 +125,6 @@ None can be scripted, and the workspace is degraded without them.
    - **Terminal → Keyboard → Option key: send Alt**, so alt-arrow and
      alt-backspace reach the shell.
    - **Terminal → Cursor → Cursor style: block.**
-   - **Themes → Dark Mode → Catppuccin Mocha** (or import it from a Ghostty
-     theme file under Themes → Import Theme).
    - **Terminal → Typography → Terminal font: JetBrainsMono Nerd Font** (or
      Fira Code Nerd Font). `make install` installs the fonts, but nothing can
      select one for you — until you do, the prompt and `eza --icons` render as
