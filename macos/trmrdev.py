@@ -293,11 +293,15 @@ class Pane:
         # `clear` is the last plumbing step: \033[3J takes the scrollback with
         # it, so the typed line is gone rather than one page up. It has to come
         # before `run`, because `run` is usually a program that never returns.
+        # `command clear` is the real one: the shell's own `clear` may be a
+        # function that prints fastfetch after clearing (the fish config does
+        # that in Rex), which would leave it above the pane's program. It also
+        # wipes the fastfetch the shell printed when it started.
         steps = [
             "export DISABLE_AUTO_TITLE=true",
             f"printf '\\033]0;%s\\a' {shlex.quote(label)}",
             *(s for s in setup if s),
-            "clear && printf '\\033[3J'",
+            "command clear && printf '\\033[3J'",
         ]
         if run:
             steps.append(run)
