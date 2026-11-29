@@ -46,7 +46,9 @@ Or from anywhere: **Cmd-Space, type `trmrdev`**:
   filter; ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to jump; Return to
   choose; Esc to go back, clear the search, then close; ⌘W to close.
   Choosing an open or suspended repo shows its actions: set up again,
-  suspend, kill. Clicking into another app closes it.
+  suspend, kill. With the mouse, clicking a row only selects it; each row's
+  button (Set up, Actions, or the action's name) is what acts. Clicking into
+  another app closes it.
 - **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Each opens
   the same panel narrowed to the repos it applies to. They only run for an
   app signed with a developer team: sign an Apple ID into Xcode (Settings >

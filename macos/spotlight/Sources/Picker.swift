@@ -8,6 +8,9 @@
 //                   then close
 //   ⌘W ⌘Q ⌘.        close
 //
+// With the mouse, clicking a row only selects it; each row's button is what
+// acts, through the same choose() as Return.
+//
 // Every key works at every step: the search field has focus on the repos,
 // the panel itself on the actions, and both route keys to the same model.
 //
@@ -137,6 +140,19 @@ final class PickerModel: ObservableObject {
     }
 
     func queryChanged() { selection = 0 }
+
+    /// What a repo row's button says: what choosing that row will do.
+    func buttonTitle(for repo: Repo) -> String {
+        if let scope { return scope.title }
+        return repo.state == nil ? WorkspaceAction.setUp.title : "Actions"
+    }
+
+    /// A row's button: select that row, then choose it — the same path as
+    /// Return, so a click and a key can never do different things.
+    func choose(at index: Int) {
+        selection = index
+        choose()
+    }
 
     func choose() {
         guard busy == nil, rowCount > 0 else { return }
@@ -289,15 +305,19 @@ struct PickerView: View {
                                 .padding(18)
                         }
                         ForEach(Array(model.visibleRepos.enumerated()), id: \.element.id) { index, repo in
-                            RepoRow(repo: repo, selected: index == model.selection)
+                            RepoRow(repo: repo, selected: index == model.selection,
+                                    button: model.buttonTitle(for: repo),
+                                    busy: model.busy != nil) { model.choose(at: index) }
                                 .id(index)
-                                .onTapGesture { model.selection = index; model.choose() }
+                                // A click on the row only selects it; its button acts.
+                                .onTapGesture { model.selection = index }
                         }
                     case .actions:
                         ForEach(Array(model.visibleActions.enumerated()), id: \.element.id) { index, action in
-                            ActionRow(action: action, selected: index == model.selection)
+                            ActionRow(action: action, selected: index == model.selection,
+                                      busy: model.busy != nil) { model.choose(at: index) }
                                 .id(index)
-                                .onTapGesture { model.selection = index; model.choose() }
+                                .onTapGesture { model.selection = index }
                         }
                     }
                 }
@@ -322,9 +342,28 @@ private struct RowBackground: ViewModifier {
     }
 }
 
+/// The one control in a row: a Liquid Glass button. It never takes keyboard
+/// focus, so the keys keep going to the picker's own handler.
+private struct RowButton: View {
+    let title: String
+    let disabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(.glass)
+            .controlSize(.regular)
+            .focusable(false)
+            .disabled(disabled)
+    }
+}
+
 struct RepoRow: View {
     let repo: Repo
     let selected: Bool
+    let button: String
+    let busy: Bool
+    let act: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -339,6 +378,7 @@ struct RepoRow: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            RowButton(title: button, disabled: busy, action: act)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -350,6 +390,8 @@ struct RepoRow: View {
 struct ActionRow: View {
     let action: WorkspaceAction
     let selected: Bool
+    let busy: Bool
+    let act: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -360,6 +402,7 @@ struct ActionRow: View {
                 Text(action.detail).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
+            RowButton(title: action.title, disabled: busy, action: act)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

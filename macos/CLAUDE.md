@@ -169,7 +169,9 @@ non-obvious comments exist because the naive version was wrong:
   It joins every Space, full-screen ones included (`canJoinAllSpaces`,
   `fullScreenAuxiliary`), or it opens on a Space nobody is looking at.
   Keys go through one handler, attached to both the search field and the
-  panel, so they work whichever has focus.
+  panel, so they work whichever has focus. A click on a row only selects it;
+  each row's Liquid Glass button acts, through the same `choose()` as
+  Return, and never takes keyboard focus.
 - **One picker at a time.** A normal open shows the full picker from the
   "open application" Apple event; an intent arriving as well narrows that
   same panel, or closes it when the intent already has its repo. The app is
