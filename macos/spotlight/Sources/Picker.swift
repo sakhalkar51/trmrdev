@@ -501,6 +501,10 @@ final class PickerController: NSObject, NSWindowDelegate {
         window.toolbar = NSToolbar(identifier: "trmrdev.window")
         window.toolbarStyle = .unified
         window.isMovableByWindowBackground = true
+        // Close and minimise work; the green button is shown but disabled:
+        // no zoom and no full screen. Dragging an edge still resizes it.
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.collectionBehavior = [.fullScreenNone]
         window.isOpaque = false
         window.backgroundColor = .clear
         window.contentView = glass

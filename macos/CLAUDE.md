@@ -165,7 +165,8 @@ non-obvious comments exist because the naive version was wrong:
 - **The window's title bar holds its top row.** A hidden title bar still
   reserves its height as a safe area; the content runs under it instead
   (`safeAreaRegions = []`, a unified toolbar for a 52-point bar) and the
-  icon and search field sit beside the window buttons. ⌘ keys are the menu
+  icon and search field sit beside the window buttons: close and minimise
+  work, the green one is disabled (no zoom, no full screen). ⌘ keys are the menu
   bar's (Close Window, Quit, Minimize, Copy, Paste). Keys go through one handler, attached to both the search field and the
   panel, so they work whichever has focus. A click on a row only selects it;
   each row's Liquid Glass button acts, through the same `choose()` as
