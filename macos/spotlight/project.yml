@@ -22,6 +22,10 @@ targets:
       # The app icon: tirimiri, whom trmrdev is named after, asleep on her
       # plaid blanket. An Icon Composer document — open it in Icon Composer
       # (inside Xcode.app) to edit; the PNGs in Assets/ are its two layers.
+      # Liquid Glass is on for both: the glass edge, specular highlight and
+      # depth shadow, with her face at 20% translucency so the plaid shows
+      # through without clouding it. macOS draws the glass live, so a flat
+      # export only approximates it; Icon Composer previews it properly.
       - path: trmrdev.icon
         buildPhase: resources
     info:
