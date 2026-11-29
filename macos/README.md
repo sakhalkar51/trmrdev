@@ -38,19 +38,21 @@ exec zsh          # pick up the shell config
 trmrdev -nu       # pick a repo with fzf and launch
 ```
 
-Or from anywhere: **Cmd-Space, type `trmrdev`**:
+Or use the **trmrdev app**: from the Dock, or **Cmd-Space, type `trmrdev`**.
 
-- **Return** opens the picker: a Liquid Glass panel listing every repo, open
-  and suspended ones first and labelled, over whatever is on screen — a
-  full-screen app included. It is driven entirely from the keyboard: type to
-  filter; ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to jump; Return to
-  choose; Backspace to go back from the actions; ⌘Q or ⌘W to close, the
-  only keys that do (Esc does nothing). Choosing an open or suspended repo
-  shows its actions: set up again, suspend, kill. With the mouse, clicking a
-  row only selects it; each row's button (Set up, Actions, or the action's
-  name) is what acts. It stays open until closed.
-- **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Each opens
-  the same panel narrowed to the repos it applies to. They only run for an
+- **Return** (or a click in the Dock) opens its window, an ordinary,
+  resizable app window in Liquid Glass listing every repo, open and
+  suspended ones first and labelled. It is driven entirely from the
+  keyboard: type to filter; ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to
+  jump; Return to choose; Backspace to go back from the actions. Choosing an
+  open or suspended repo shows its actions: set up again, suspend, kill.
+  With the mouse, clicking a row only selects it; each row's button (Set up,
+  Actions, or the action's name) is what acts. After an action the window
+  stays, refreshed, with a line saying what happened. ⌘W closes the window
+  and ⌘Q quits, from the menu bar like any app; Esc does nothing.
+- **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Without a
+  repo, one opens the window narrowed to the repos it applies to; with one,
+  it runs and the window shows the result. They only run for an
   app signed with a developer team: sign an Apple ID into Xcode (Settings >
   Accounts, a free one will do), create an Apple Development certificate
   under Manage Certificates, and `make app` signs with it. Without one the

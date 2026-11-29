@@ -2,8 +2,8 @@
 //
 // Two ways in, one launcher behind both:
 //
-//   Cmd-Space, trmrdev, Return   the app opens on the picker (Picker.swift):
-//                                a keyboard-only Liquid Glass panel.
+//   Cmd-Space, trmrdev, Return   the app opens on its window (Picker.swift):
+//                                a Liquid Glass list, keyboard driven.
 //   Cmd-Space, trmrdev, Tab      Spotlight lists the App Intents below —
 //                                Set up, Suspend, Kill. Given a repo, one
 //                                runs at once; given none, which is what Tab
@@ -119,23 +119,18 @@ struct RepoQuery: EntityStringQuery {
 
 // MARK: - Intents
 
-/// Run `action` on `repo`, or, with no repo, open the picker narrowed to it.
-/// The app comes forward for either (openAppWhenRun), because the picker
-/// needs a screen; with a repo the app quits once the action is done.
+/// Run `action` on `repo`, or, with no repo, open the window narrowed to it.
+/// The app comes forward for either (openAppWhenRun); with a repo the window
+/// then shows what happened, and stays.
 @MainActor
 func perform(_ action: WorkspaceAction, on repo: Repo?) async throws {
-    AppState.intentsRunning += 1
-    defer { AppState.intentsRunning -= 1 }
     guard let repo else {
         PickerController.shared.show(scope: action)
         return
     }
-    // A full picker the launch itself opened is not wanted when the action
-    // already knows its repo.
-    if PickerController.shared.isShowing { PickerController.shared.close() }
     let flag = action.rawValue
     _ = try await Task.detached { try Launcher.run([flag, "--repo", repo.id]) }.value
-    AppState.quitWhenIdle()
+    PickerController.shared.finished(action, on: repo)
 }
 
 struct SetUpWorkspace: AppIntent {
@@ -195,48 +190,80 @@ struct TrmrdevShortcuts: AppShortcutsProvider {
     }
 }
 
-// MARK: - Opening the app
+// MARK: - The app
 
-/// The app lives only while it has something to show or do: it quits when
-/// the picker closes, or when an intent run with a repo is done.
-@MainActor
-enum AppState {
-    static var intentsRunning = 0
-
-    static func quitWhenIdle() {
-        // Later, not now: an intent's result must reach the system before the
-        // process goes, and a picker may have opened meanwhile.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            if intentsRunning == 0 && !PickerController.shared.isShowing {
-                NSApp.terminate(nil)
-            }
-        }
-    }
-}
-
-/// Opening the app shows the full picker. An intent that arrives as well —
-/// opening the app to run one can send the same "open application" event —
-/// either re-scopes that picker or runs and leaves it to close.
+/// trmrdev is an ordinary app: a Dock icon, a menu bar, one window. Opening
+/// it, or clicking its Dock icon, shows the window; closing the window leaves
+/// the app running, as on any Mac app, and ⌘Q quits it.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
-        for event in [kAEOpenApplication, kAEReopenApplication] {
-            NSAppleEventManager.shared().setEventHandler(
-                self, andSelector: #selector(openApplication(_:reply:)),
-                forEventClass: AEEventClass(kCoreEventClass),
-                andEventID: AEEventID(event))
-        }
-        PickerController.shared.onClose = { AppState.quitWhenIdle() }
+        NSApp.mainMenu = mainMenu()
     }
 
-    @objc func openApplication(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        // Give an intent that launched the app a moment to claim the picker
-        // with its own scope first.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            if AppState.intentsRunning == 0 && !PickerController.shared.isShowing {
-                PickerController.shared.show(scope: nil)
-            }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // An intent that launched the app may already have shown the window
+        // with its own scope; otherwise this is a plain open.
+        if !PickerController.shared.isShowing {
+            PickerController.shared.show(scope: nil)
         }
+    }
+
+    /// Dock icon clicked with the window closed: bring it back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { PickerController.shared.show(scope: nil) }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// The standard menus, so the standard keys work: ⌘Q, ⌘W, ⌘M, ⌘H, and
+    /// cut, copy, paste and select-all in the search field.
+    private func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: title)
+            items.forEach(submenu.addItem)
+            item.submenu = submenu
+            main.addItem(item)
+            return submenu
+        }
+        func item(_ title: String, _ action: Selector?, _ key: String,
+                  _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            return item
+        }
+        _ = menu("trmrdev", [
+            item("About trmrdev", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            .separator(),
+            item("Hide trmrdev", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
+            .separator(),
+            item("Quit trmrdev", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        _ = menu("File", [
+            item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        _ = menu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        let window = menu("Window", [
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Zoom", #selector(NSWindow.performZoom(_:)), ""),
+            .separator(),
+            item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), ""),
+        ])
+        NSApp.windowsMenu = window
+        return main
     }
 }
 
@@ -246,9 +273,7 @@ struct TrmrdevMain {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        // An accessory app: no Dock icon or menu bar of its own, like a panel
-        // summoned from Spotlight should be.
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
         app.run()
     }
 }

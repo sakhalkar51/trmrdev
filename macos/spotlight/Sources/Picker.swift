@@ -1,4 +1,6 @@
-// The picker: a Spotlight-style Liquid Glass panel, keyboard only.
+// The picker: trmrdev's window, a Liquid Glass list driven from the keyboard.
+// It is an ordinary app window — Dock icon, menu bar, resizable — and stays
+// open after an action, refreshed, until it is closed.
 //
 //   type            filters the repos
 //   ↑ ↓, Tab ⇧Tab   move; Page Up / Page Down jump
@@ -6,7 +8,8 @@
 //                   one shows its actions (set up again, suspend, kill)
 //   Backspace       back from the actions to the repos (on the repos it
 //                   edits the search, as anywhere)
-//   ⌘Q ⌘W           close — the only keys that do; Esc does nothing
+//   ⌘W / ⌘Q         close the window / quit, from the menu bar; Esc does
+//                   nothing
 //
 // With the mouse, clicking a row only selects it; each row's button is what
 // acts, through the same choose() as Return.
@@ -45,6 +48,15 @@ enum WorkspaceAction: String, CaseIterable, Identifiable {
         case .setUp: "Open it, or put back what is closed, or resume it"
         case .suspend: "Stop servers and apps, keep the Rex session"
         case .kill: "End the Rex session with every tab in it"
+        }
+    }
+
+    /// What the confirmation line says once the action is done.
+    var done: String {
+        switch self {
+        case .setUp: "Set up"
+        case .suspend: "Suspended"
+        case .kill: "Killed"
         }
     }
 
@@ -92,17 +104,21 @@ final class PickerModel: ObservableObject {
     @Published var repos: [Repo] = []
     @Published var busy: String?
     @Published var failure: String?
-
-    var onDone: () -> Void = {}
+    /// The last action that finished, shown until the next one starts.
+    @Published var status: String?
 
     init(scope: WorkspaceAction?) {
         self.scope = scope
         reload()
     }
 
+    /// Re-read the repos and their states, keeping the selected repo
+    /// selected when it is still listed.
     func reload() {
+        let selected = stage == .repos && selection < visibleRepos.count
+            ? visibleRepos[selection].id : nil
         repos = Repo.all()
-        selection = 0
+        selection = selected.flatMap { id in visibleRepos.firstIndex { $0.id == id } } ?? 0
     }
 
     /// Repos in the current scope and matching the query, open ones first.
@@ -183,25 +199,32 @@ final class PickerModel: ObservableObject {
         return true
     }
 
-    func close() {
-        guard busy == nil else { return }
-        onDone()
-    }
-
     func run(_ action: WorkspaceAction, on repo: Repo) {
         busy = "\(action.title) \(repo.id)…"
         failure = nil
+        status = nil
         Task.detached {
             let result = Result { try Launcher.run([action.rawValue, "--repo", repo.id]) }
             await MainActor.run {
                 self.busy = nil
                 switch result {
-                case .success: self.onDone()
+                case .success: self.finished(action, on: repo)
                 case .failure(let error):
                     self.failure = (error as? Launcher.Failure)?.message ?? "\(error)"
                 }
             }
         }
+    }
+
+    /// The window stays: back to the whole list, its states refreshed, with
+    /// the repo just acted on still selected and a line saying what happened.
+    func finished(_ action: WorkspaceAction, on repo: Repo) {
+        scope = nil
+        stage = .repos
+        query = ""
+        reload()
+        selection = visibleRepos.firstIndex { $0.id == repo.id } ?? 0
+        status = "\(action.done) \(repo.id)"
     }
 }
 
@@ -218,6 +241,13 @@ struct PickerView: View {
             header
             Divider().opacity(0.4)
             list
+            if let status = model.status {
+                Label(status, systemImage: "checkmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 12)
+            }
             if let failure = model.failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.callout)
@@ -227,7 +257,7 @@ struct PickerView: View {
                     .padding(.bottom, 12)
             }
         }
-        .frame(width: 620)
+        .frame(minWidth: 520, idealWidth: 620, minHeight: 380, idealHeight: 460)
         // The panel itself takes focus when there is no search field, so the
         // keys reach the model at every step.
         .focusable()
@@ -242,10 +272,8 @@ struct PickerView: View {
 
     /// One place for every key, whichever view has focus.
     private func handle(_ press: KeyPress) -> KeyPress.Result {
-        if press.modifiers.contains(.command) {
-            if ["w", "q"].contains(press.characters) { model.close(); return .handled }
-            return .ignored
-        }
+        // ⌘ keys belong to the menu bar: Close Window, Quit, Copy, Paste…
+        if press.modifiers.contains(.command) { return .ignored }
         switch press.key {
         case .upArrow: model.move(-1)
         case .downArrow: model.move(1)
@@ -254,8 +282,8 @@ struct PickerView: View {
         case .pageDown: model.move(6)
         case .return: model.choose()
         case .delete: return model.back() ? .handled : .ignored
-        // Esc is swallowed on purpose: closing is ⌘Q/⌘W only, and the field
-        // must not take it either.
+        // Esc is swallowed on purpose: it closes nothing, and the field must
+        // not take it either.
         case .escape: break
         default: return .ignored
         }
@@ -321,7 +349,7 @@ struct PickerView: View {
                 }
                 .padding(8)
             }
-            .frame(height: 340)
+            .frame(maxHeight: .infinity)
             .onChange(of: model.selection) { proxy.scrollTo(model.selection) }
         }
     }
@@ -411,46 +439,51 @@ struct ActionRow: View {
 
 // MARK: - Window
 
-/// A titled panel whose title bar is put to use: the content runs up under
-/// it, and the picker's top row — icon and search field — sits in the strip
-/// beside the close button, instead of below an empty band.
-final class PickerPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-}
-
-/// The title bar's height with a unified toolbar, which centres the close
-/// button in it; the picker's top row is laid out to the same height.
+/// The title bar is put to use: the content runs up under it, and the top
+/// row — icon and search field — sits in the strip beside the window
+/// buttons, instead of below an empty band. A unified toolbar makes the bar
+/// 52 points tall with the buttons centred; the row is laid out to match.
 let titleBarHeight: CGFloat = 52
-/// Room for the close button on the left of the title bar.
-let titleBarLeading: CGFloat = 52
+/// Room for the three window buttons on the left of the title bar.
+let titleBarLeading: CGFloat = 84
 
 @MainActor
-final class PickerController {
+final class PickerController: NSObject, NSWindowDelegate {
     static let shared = PickerController()
 
-    private var panel: PickerPanel?
+    private var window: NSWindow?
     private var model: PickerModel?
-    var onClose: () -> Void = {}
 
-    var isShowing: Bool { panel?.isVisible ?? false }
+    var isShowing: Bool { window?.isVisible ?? false }
 
-    /// Show the picker, or re-scope the one already showing: an intent that
-    /// arrives while the app's own picker is up narrows it rather than
-    /// stacking a second panel.
+    /// Bring the window up. With a scope — a Spotlight Tab action that came
+    /// without a repo — narrow the list to that action; without one, keep
+    /// what the window was showing and refresh it. One window, ever.
     func show(scope: WorkspaceAction?) {
-        if let model, isShowing {
+        let (window, model) = existingOrNew()
+        if let scope {
             model.scope = scope
             model.stage = .repos
             model.query = ""
-            model.reload()
-            NSApp.activate()
-            panel?.makeKeyAndOrderFront(nil)
-            return
+            model.status = nil
         }
-        let model = PickerModel(scope: scope)
-        model.onDone = { [weak self] in self?.close() }
+        model.reload()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
 
+    /// An action that ran outside the window (a Tab action with its repo):
+    /// show what it did.
+    func finished(_ action: WorkspaceAction, on repo: Repo) {
+        let (window, model) = existingOrNew()
+        model.finished(action, on: repo)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func existingOrNew() -> (NSWindow, PickerModel) {
+        if let window, let model { return (window, model) }
+
+        let model = PickerModel(scope: nil)
         let hosting = NSHostingView(rootView: PickerView(model: model))
         // The content runs under the title bar; the top row fills it.
         hosting.safeAreaRegions = []
@@ -458,58 +491,29 @@ final class PickerController {
         glass.cornerRadius = 26
         glass.contentView = hosting
 
-        let panel = PickerPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 420),
-            styleMask: [.titled, .closable, .fullSizeContentView],
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 460),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        // An empty unified toolbar: its only job is the 52-point title bar,
-        // with the close button centred in it.
-        panel.toolbar = NSToolbar(identifier: "trmrdev.picker")
-        panel.toolbarStyle = .unified
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
-        panel.isMovableByWindowBackground = true
-        panel.delegate = closeDelegate
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .floating
-        // Appear on whatever Space is in front, a full-screen app's included,
-        // as Spotlight does; without this the panel opens on a Space the user
-        // is not looking at, and the app seems to do nothing.
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.contentView = glass
-        panel.setContentSize(hosting.fittingSize)
-        // Where Spotlight sits: centred, a little above the middle.
-        if let screen = NSScreen.main?.visibleFrame {
-            let size = panel.frame.size
-            panel.setFrameOrigin(NSPoint(x: screen.midX - size.width / 2,
-                                         y: screen.minY + screen.height * 0.62 - size.height / 2))
-        }
+        window.title = "trmrdev"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.toolbar = NSToolbar(identifier: "trmrdev.window")
+        window.toolbarStyle = .unified
+        window.isMovableByWindowBackground = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.contentView = glass
+        window.contentMinSize = NSSize(width: 520, height: 380)
+        // Closing keeps the window for the next show, like any app's.
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        // Remember where it was put and how big; centre it the first time.
+        if !window.setFrameUsingName("trmrdev.main") { window.center() }
+        window.setFrameAutosaveName("trmrdev.main")
 
-        self.panel = panel
+        self.window = window
         self.model = model
-        NSApp.activate()
-        panel.makeKeyAndOrderFront(nil)
+        return (window, model)
     }
-
-    /// The close button, ⌘W from the system, and our own close all end here.
-    private lazy var closeDelegate = CloseDelegate { [weak self] in self?.close() }
-
-    func close() {
-        panel?.orderOut(nil)
-        panel = nil
-        model = nil
-        onClose()
-    }
-}
-
-/// Routes the window's own close (its button) through PickerController, so
-/// the app quits the same way whichever way the panel is closed.
-final class CloseDelegate: NSObject, NSWindowDelegate {
-    let onClose: () -> Void
-    init(onClose: @escaping () -> Void) { self.onClose = onClose }
-    func windowWillClose(_ notification: Notification) { onClose() }
 }
