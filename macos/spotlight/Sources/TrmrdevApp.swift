@@ -3,7 +3,8 @@
 // Two ways in, one launcher behind both:
 //
 //   Cmd-Space, trmrdev, Return   the app opens on its window (Picker.swift):
-//                                a Liquid Glass list, keyboard driven.
+//                                stock SwiftUI — List, .searchable,
+//                                NavigationStack — keyboard driven.
 //   Cmd-Space, trmrdev, Tab      Spotlight lists the App Intents below —
 //                                Set up, Suspend, Kill. Given a repo, one
 //                                runs at once; given none, which is what Tab
@@ -19,6 +20,7 @@
 import AppIntents
 import AppKit
 import Foundation
+import SwiftUI
 
 // MARK: - The launcher
 
@@ -72,7 +74,7 @@ enum Launcher {
 // MARK: - Repos
 
 /// A directory under ~/dev — the same set the picker and `trmrdev` offer.
-struct Repo: AppEntity, Equatable {
+struct Repo: AppEntity, Hashable {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Repo"
     static let defaultQuery = RepoQuery()
 
@@ -125,12 +127,13 @@ struct RepoQuery: EntityStringQuery {
 @MainActor
 func perform(_ action: WorkspaceAction, on repo: Repo?) async throws {
     guard let repo else {
-        PickerController.shared.show(scope: action)
+        PickerModel.shared.show(scope: action)
         return
     }
     let flag = action.rawValue
     _ = try await Task.detached { try Launcher.run([flag, "--repo", repo.id]) }.value
-    PickerController.shared.finished(action, on: repo)
+    PickerModel.shared.finished(action, on: repo)
+    PickerModel.shared.show(scope: nil)
 }
 
 struct SetUpWorkspace: AppIntent {
@@ -192,87 +195,22 @@ struct TrmrdevShortcuts: AppShortcutsProvider {
 
 // MARK: - The app
 
-/// trmrdev is an ordinary app: a Dock icon, a menu bar, one window. Opening
-/// it, or clicking its Dock icon, shows the window; closing the window leaves
-/// the app running, as on any Mac app, and ⌘Q quits it.
-@MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.mainMenu = mainMenu()
-    }
+/// An ordinary SwiftUI app: one Window scene, the system's menus (⌘Q, ⌘W,
+/// ⌘M, Edit), and a Dock icon that brings the window back.
+@main
+struct TrmrdevApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // An intent that launched the app may already have shown the window
-        // with its own scope; otherwise this is a plain open.
-        if !PickerController.shared.isShowing {
-            PickerController.shared.show(scope: nil)
+    var body: some Scene {
+        Window("trmrdev", id: "main") {
+            PickerView(model: PickerModel.shared)
         }
-    }
-
-    /// Dock icon clicked with the window closed: bring it back.
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { PickerController.shared.show(scope: nil) }
-        return true
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-
-    /// The standard menus, so the standard keys work: ⌘Q, ⌘W, ⌘M, ⌘H, and
-    /// cut, copy, paste and select-all in the search field.
-    private func mainMenu() -> NSMenu {
-        let main = NSMenu()
-        func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
-            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            let submenu = NSMenu(title: title)
-            items.forEach(submenu.addItem)
-            item.submenu = submenu
-            main.addItem(item)
-            return submenu
-        }
-        func item(_ title: String, _ action: Selector?, _ key: String,
-                  _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.keyEquivalentModifierMask = modifiers
-            return item
-        }
-        _ = menu("trmrdev", [
-            item("About trmrdev", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
-            .separator(),
-            item("Hide trmrdev", #selector(NSApplication.hide(_:)), "h"),
-            item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
-            item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
-            .separator(),
-            item("Quit trmrdev", #selector(NSApplication.terminate(_:)), "q"),
-        ])
-        _ = menu("File", [
-            item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
-        ])
-        _ = menu("Edit", [
-            item("Undo", Selector(("undo:")), "z"),
-            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
-            .separator(),
-            item("Cut", #selector(NSText.cut(_:)), "x"),
-            item("Copy", #selector(NSText.copy(_:)), "c"),
-            item("Paste", #selector(NSText.paste(_:)), "v"),
-            item("Select All", #selector(NSText.selectAll(_:)), "a"),
-        ])
-        let window = menu("Window", [
-            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
-            .separator(),
-            item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), ""),
-        ])
-        NSApp.windowsMenu = window
-        return main
+        .defaultSize(width: 640, height: 520)
+        .windowResizability(.contentMinSize)
     }
 }
 
-@main
-struct TrmrdevMain {
-    @MainActor static func main() {
-        let app = NSApplication.shared
-        let delegate = AppDelegate()
-        app.delegate = delegate
-        app.setActivationPolicy(.regular)
-        app.run()
-    }
+/// Closing the window leaves trmrdev running, as on any Mac app; ⌘Q quits.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

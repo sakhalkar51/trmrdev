@@ -64,7 +64,7 @@ Six artifacts, each with one job:
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
 | `trmrdev.applescript` | The fallback `/Applications/trmrdev.app`, built only without Xcode: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
-| `spotlight/` | The Swift `trmrdev.app`, an ordinary Dock app with a menu bar and one window. `Sources/Picker.swift` is that window: a SwiftUI list on an `NSGlassEffectView` (Liquid Glass), keyboard driven, which stays open after an action. `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill). Their `Repo` parameter is optional and they open the app: Spotlight runs a Tab action with no repo and no screen to ask on, so a required parameter is silently denied and nothing happens — given no repo, an action opens the picker narrowed to it instead. Repo states are a symbol and a word, never colour alone. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
+| `spotlight/` | The Swift `trmrdev.app`, a SwiftUI `App` with one `Window` scene, so the Dock icon, menus and window are the system's own. `Sources/Picker.swift` is that window in stock SwiftUI — a `List` with selection, `.searchable` in the toolbar, a `NavigationStack` for an open repo's actions, `.glass` buttons — keyboard driven, and it stays open after an action. The one AppKit hook disables the green button, which SwiftUI cannot do on a resizable window. `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill). Their `Repo` parameter is optional and they open the app: Spotlight runs a Tab action with no repo and no screen to ask on, so a required parameter is silently denied and nothing happens — given no repo, an action opens the picker narrowed to it instead. Repo states are a symbol and a word, never colour alone. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why
 `make clean` has nothing to remove.
@@ -162,15 +162,14 @@ non-obvious comments exist because the naive version was wrong:
   falls back to ad hoc with a warning. It clears make's own variables for
   xcodebuild, which reads the environment as build settings and fails with
   65 when MAKEFLAGS carries command-line overrides.
-- **The window's title bar holds its top row.** A hidden title bar still
-  reserves its height as a safe area; the content runs under it instead
-  (`safeAreaRegions = []`, a unified toolbar for a 52-point bar) and the
-  icon and search field sit beside the window buttons: close and minimise
-  work, the green one is disabled (no zoom, no full screen). ⌘ keys are the menu
-  bar's (Close Window, Quit, Minimize, Copy, Paste). Keys go through one handler, attached to both the search field and the
-  panel, so they work whichever has focus. A click on a row only selects it;
-  each row's Liquid Glass button acts, through the same `choose()` as
-  Return, and never takes keyboard focus.
+- **Stock components, not drawn ones.** Corners, glass, selection highlight
+  and toolbar come from SwiftUI; nothing sets a corner radius or draws its
+  own glass, which is what made the hand-built version's corners clash. The
+  List keeps its own keys (arrows, Page Up/Down, type-to-jump); only Return,
+  Backspace, Tab and Esc are added, with `onKeyPress` on each list. The
+  green button is disabled (no zoom, no full screen); close and minimise
+  work. A click on a row only selects it; each row's `.glass` button acts,
+  through the same `choose()` as Return, and never takes keyboard focus.
 - **One window, ever.** Opening the app or clicking its Dock icon shows it;
   closing it keeps the app running, as any Mac app does. An intent without
   a repo narrows that same window; one with a repo runs and the window

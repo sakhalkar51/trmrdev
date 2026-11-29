@@ -40,11 +40,12 @@ trmrdev -nu       # pick a repo with fzf and launch
 
 Or use the **trmrdev app**: from the Dock, or **Cmd-Space, type `trmrdev`**.
 
-- **Return** (or a click in the Dock) opens its window, an ordinary,
-  resizable app window in Liquid Glass listing every repo, open and
-  suspended ones first and labelled. It is driven entirely from the
-  keyboard: type to filter; ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to
-  jump; Return to choose; Backspace to go back from the actions. Choosing an
+- **Return** (or a click in the Dock) opens its window, a stock macOS
+  window listing every repo, open and suspended ones first and labelled,
+  with a search field in its toolbar. It is driven entirely from the
+  keyboard: ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to jump, type a
+  name to jump to it, ⌘F to search; Return to choose; Backspace (or ⌘[) to
+  go back from the actions. Choosing an
   open or suspended repo shows its actions: set up again, suspend, kill.
   With the mouse, clicking a row only selects it; each row's button (Set up,
   Actions, or the action's name) is what acts. After an action the window
