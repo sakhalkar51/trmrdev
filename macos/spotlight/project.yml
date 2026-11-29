@@ -23,9 +23,10 @@ targets:
       # document (open it in Icon Composer, inside Xcode.app, to edit) whose
       # layers are the SVGs in Assets/: head, the two patches, then the face.
       # Liquid Glass is on throughout; macOS draws it live, so a flat export
-      # only approximates it. No layer is translucent: in the dark icon style
-      # a translucent white head lets the red background through and she
-      # reads as a red cat.
+      # only approximates it. In the dark icon style macOS fills a layer
+      # with the background's colour unless told otherwise, which made her a
+      # red cat: the head layer pins its fill to her white (#F8F3EB) in every
+      # appearance (fill-specializations), and no layer is translucent.
       - path: trmrdev.icon
         buildPhase: resources
     info:

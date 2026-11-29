@@ -49,7 +49,20 @@
         {
           "glass": true,
           "image-name": "head.svg",
-          "name": "head"
+          "name": "head",
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.97255,0.95294,0.92157,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.97255,0.95294,0.92157,1.00000"
+              }
+            }
+          ]
         }
       ],
       "shadow": {
