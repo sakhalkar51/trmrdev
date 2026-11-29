@@ -60,7 +60,9 @@ select, Return to confirm, Esc to cancel.
 | `trmrdev --help` | every launch option |
 
 Opening, suspending and killing are all idempotent. Opening a repo that is
-already open raises it rather than building a second copy; suspending or
+already open raises it rather than building a second copy, and puts back
+whatever of it you closed — a whole tab, or a pane of the dev tab, in its
+usual place — without touching what is still running; suspending or
 killing one twice says so the second time and changes nothing.
 
 The workspace lives in the Rex server, not in the app's window: closing the

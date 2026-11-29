@@ -605,58 +605,151 @@ def block(pane: "Pane") -> dict:
     }}
 
 
+def left_column(server: "Pane", shell: "Pane") -> dict:
+    """The dev tab's left column: server on top, shell below. vertical puts
+    `before` on top of `after`."""
+    return {"split": {
+        "direction": "vertical", "ratio": 0.5,
+        "before": block(server), "after": block(shell),
+    }}
+
+
+def tabs(layout: "dict[str, list[Pane]]") -> "list[tuple[str, dict, list[Pane]]]":
+    """Each tab in order: (label, layout node, its panes in block_ids order).
+
+    block_ids come back in layout order, each split's before side first, so
+    the pane list is the order Rex will report the new blocks in.
+    """
+    server, gitui, shell = layout["dev"]
+    return [
+        ("claude", block(layout["claude"][0]), layout["claude"]),
+        # horizontal puts `before` left of `after`: gitui keeps the full
+        # height on the right, server and shell share the left column.
+        ("dev", {"split": {
+            "direction": "horizontal", "ratio": 0.5,
+            "before": left_column(server, shell), "after": block(gitui),
+        }}, [server, shell, gitui]),
+        ("editor", block(layout["editor"][0]), layout["editor"]),
+    ]
+
+
+def type_commands(session: str, block_ids: "list[str]", panes: "list[Pane]") -> None:
+    """Type each pane's command line into its new shell.
+
+    Typed rather than given as the block's program: a pane started on `claude`
+    or `runserver` would close when that exits, and these panes are meant to
+    drop back to a prompt. The shell buffers what arrives before its first
+    prompt, so there is nothing to wait for.
+    """
+    for block_id, pane in zip(block_ids, panes):
+        if pane.command:
+            rex_call("com.superlogical.terminal.write", {
+                "block_id": block_id, "args": {"data": pane.command + "\n"},
+            }, session=session)
+
+
 def build(layout: "dict[str, list[Pane]]", repo: Path) -> str:
     """Build the whole workspace as one Rex session; return its id.
 
     One session.create call: Rex creates every window or none, so a failure
     leaves no half-built workspace behind to find later.
     """
-    claude, dev, editor = layout["claude"], layout["dev"], layout["editor"]
-    server, gitui, shell = dev
-
+    plan_tabs = tabs(layout)
     created = rex_call("session.create", {
         "label": repo.name,
         "initial_windows": [
-            {"window_label": "claude", "layout": block(claude[0])},
-            # horizontal puts `before` left of `after`, vertical puts it on
-            # top: gitui keeps the full height on the right, server and shell
-            # share the left column.
-            {"window_label": "dev", "layout": {"split": {
-                "direction": "horizontal", "ratio": 0.5,
-                "before": {"split": {
-                    "direction": "vertical", "ratio": 0.5,
-                    "before": block(server), "after": block(shell),
-                }},
-                "after": block(gitui),
-            }}},
-            {"window_label": "editor", "layout": block(editor[0])},
+            {"window_label": label, "layout": node} for label, node, _ in plan_tabs
         ],
     })
     session = created["session_id"]
     windows = created["initial_windows"]
-
-    # block_ids come back in layout order, each split's before side first.
-    panes = [
-        (windows[0]["block_ids"][0], claude[0]),
-        (windows[1]["block_ids"][0], server),
-        (windows[1]["block_ids"][1], shell),
-        (windows[1]["block_ids"][2], gitui),
-        (windows[2]["block_ids"][0], editor[0]),
-    ]
-    # Typed into the shell rather than given as the block's program: a pane
-    # started on `claude` or `runserver` would close when that exits, and these
-    # panes are meant to drop back to a prompt. The shell buffers what arrives
-    # before its first prompt, so there is nothing to wait for.
-    for block_id, pane in panes:
-        if pane.command:
-            rex_call("com.superlogical.terminal.write", {
-                "block_id": block_id, "args": {"data": pane.command + "\n"},
-            }, session=session)
+    for window, (_, _, panes) in zip(windows, plan_tabs):
+        type_commands(session, window["block_ids"], panes)
 
     # The last window created becomes active; the work starts in claude.
     rex_call("session.focus_window",
              {"window_id": windows[0]["window_id"]}, session=session)
     return session
+
+
+def repair(session: str, layout: "dict[str, list[Pane]]") -> "list[str]":
+    """Put back whatever of the workspace was closed; return what was restored.
+
+    Setup is idempotent, so on an existing session it converges rather than
+    rebuilds: a missing tab is recreated in its place, a missing dev pane is
+    split back in beside the ones that survived. Panes that exist are never
+    touched, whatever runs in them, and panes you added are left alone.
+    Focus does not move: new windows and splits are made in the background.
+    """
+    restored: list[str] = []
+    view = rex_call("session.view", {}, session=session)
+    windows = {w.get("label"): w for w in view.get("windows", [])}
+    order = [label for label, _, _ in tabs(layout)]
+
+    for label, node, panes in tabs(layout):
+        window = windows.get(label)
+        if window is None:
+            made = rex_call("session.new_window", {
+                "window_label": label, "layout": node, "focus": False,
+            }, session=session)
+            type_commands(session, made["block_ids"], panes)
+            windows[label] = {"window_id": made["window_id"], "label": label}
+            restored.append(f"the {label} tab")
+        elif label == "dev":
+            restored += repair_dev(session, window, layout)
+
+    # A recreated tab lands at the end; put each back before its successor,
+    # working from the back. From the front, placing dev before editor after
+    # claude before dev drags dev away from claude again.
+    for label, successor in reversed(list(zip(order, order[1:]))):
+        rex_call("session.move_window", {
+            "window_id": windows[label]["window_id"],
+            "before_window_id": windows[successor]["window_id"],
+        }, session=session)
+    return restored
+
+
+def repair_dev(session: str, window: dict, layout: "dict[str, list[Pane]]") -> "list[str]":
+    """Split the dev tab's missing panes back in beside the survivors.
+
+    The left column is mended first, so that gitui, if it too is missing, is
+    split off the whole tab and gets the full height on the right again.
+    """
+    server, gitui, shell = layout["dev"]
+    tiled = next((l for l in window.get("layers", []) if l.get("kind") == "tiled"), None)
+    if tiled is None:
+        return []
+    have = {b.get("label"): b["block_id"] for b in tiled.get("blocks", [])}
+    restored: list[str] = []
+
+    def split(anchor: str, direction: str, side: str, node: dict, panes: "list[Pane]") -> None:
+        made = rex_call("session.new_split", {
+            "anchor_id": anchor, "direction": direction, "side": side,
+            "layout": node, "focus": False,
+        }, session=session)
+        type_commands(session, made["block_ids"], panes)
+        for pane, block_id in zip(panes, made["block_ids"]):
+            have[pane.label] = block_id
+        restored.extend(f"the {p.label} pane" for p in panes)
+
+    if server.label not in have and shell.label not in have:
+        if gitui.label in have:
+            split(have[gitui.label], "horizontal", "before",
+                  left_column(server, shell), [server, shell])
+    elif server.label not in have:
+        split(have[shell.label], "vertical", "before", block(server), [server])
+    elif shell.label not in have:
+        split(have[server.label], "vertical", "after", block(shell), [shell])
+
+    if gitui.label not in have:
+        # Re-read the layout: its root is now the left column's split, and
+        # anchoring the root makes gitui span the tab's whole height.
+        view = rex_call("session.view", {}, session=session)
+        dev = next(w for w in view["windows"] if w["window_id"] == window["window_id"])
+        root = next(l for l in dev["layers"] if l.get("kind") == "tiled")["layout"]
+        anchor = root.get("split", {}).get("split_id") or root.get("block_id")
+        split(anchor, "horizontal", "after", block(gitui), [gitui])
+    return restored
 
 
 def open_workspaces() -> "list[Path]":
@@ -685,7 +778,9 @@ def find_session(repo: Path, session_id: str = "") -> str:
 
     The id recorded at open time wins while it still exists. Without one — a
     run that died before saving, or a deleted state file — a session labelled
-    with the repo name and holding our three windows is taken as ours.
+    with the repo name and holding at least one of our windows is taken as
+    ours. One, not all three: a partly closed workspace is still ours to
+    repair, not a stranger beside which to build a second.
     """
     try:
         sessions = json.loads(rex("ls", "--json")).get("sessions", [])
@@ -701,7 +796,7 @@ def find_session(repo: Path, session_id: str = "") -> str:
         except RexError:
             continue
         labels = {w.get("label") for w in view.get("windows", [])}
-        if set(TAB_TITLES) <= labels:
+        if set(TAB_TITLES) & labels:
             return s["session_id"]
     return ""
 
@@ -784,11 +879,22 @@ def main() -> None:
     entry = state.get(str(repo), {})
 
     session = find_session(repo, entry.get("session", ""))
-    if session and entry.get("suspended"):
-        resume(session, repo, layout)
-        print(f"trmrdev: resumed {repo.name}", file=sys.stderr)
-    elif session:
-        print(f"trmrdev: {repo.name} workspace already up, raising it", file=sys.stderr)
+    if session:
+        try:
+            restored = repair(session, layout)
+        except (RexError, KeyError, StopIteration, json.JSONDecodeError) as error:
+            restored = []
+            print(f"trmrdev: could not repair {repo.name} ({error})", file=sys.stderr)
+        if restored:
+            print(f"trmrdev: restored {', '.join(restored)}", file=sys.stderr)
+        if entry.get("suspended"):
+            # A server pane that repair just recreated already has its
+            # runserver typed; resuming would type it a second time.
+            if not {"the dev tab", "the server pane"} & set(restored):
+                resume(session, repo, layout)
+            print(f"trmrdev: resumed {repo.name}", file=sys.stderr)
+        elif not restored:
+            print(f"trmrdev: {repo.name} workspace already up, raising it", file=sys.stderr)
     else:
         try:
             session = build(layout, repo)

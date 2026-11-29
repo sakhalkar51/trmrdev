@@ -91,8 +91,16 @@ CLI — on PATH, or straight out of the app bundle:
   input", and starting the program as the block's own command would close the
   pane when it exits instead of dropping back to a prompt.
 - `find_session()` prefers the session id recorded in the state file, and
-  falls back to a session labelled with the repo name that also holds the
-  `TAB_TITLES` windows.
+  falls back to a session labelled with the repo name that holds at least one
+  of the `TAB_TITLES` windows — one, so a partly closed workspace is repaired
+  rather than duplicated.
+- `repair()` runs on every open of an existing session: a missing tab is
+  recreated with `session.new_window` and moved back into place, a missing
+  dev pane is split back in with `session.new_split` beside the survivors
+  (`repair_dev()`; gitui is anchored on the tab's root split so it is full
+  height again). Existing panes, and any you added, are never touched.
+  `tabs()` is the one description of the layout that both `build()` and
+  `repair()` read.
 - `show_session()` switches the app with the `session.select` client action.
   Rex.app refuses client actions until **Remote Control** is on in its
   settings; the session is built regardless and the refusal is printed.
@@ -128,8 +136,9 @@ Every write in this repo is designed to be re-runnable, and several of the
 non-obvious comments exist because the naive version was wrong:
 
 - **Session reuse**: a workspace is recognised by its recorded session id,
-  or else by its label plus its three window labels, so it survives a state
-  file that was never written.
+  or else by its label plus any of its window labels, so it survives a state
+  file that was never written. Opening it again converges it: closed tabs and
+  dev panes are put back, nothing that exists is rebuilt.
 - **Fullscreen is a setter, never a toggle.** Exiting and re-entering races
   macOS's animation; the `ctrl-cmd-F` menu shortcut would turn fullscreen *off*
   for the apps already correct. An app already fullscreen on its own Space
