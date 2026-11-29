@@ -1,29 +1,71 @@
 {
-  "fill" : {
-    "automatic-gradient" : "srgb:0.78000,0.13000,0.17000,1.00000"
+  "fill": {
+    "automatic-gradient": "srgb:0.78000,0.13000,0.17000,1.00000"
   },
-  "groups" : [
+  "groups": [
     {
-      "layers" : [ { "glass" : true, "image-name" : "face.svg", "name" : "face" } ],
-      "shadow" : { "kind" : "neutral", "opacity" : 0.3 },
-      "specular" : true,
-      "translucency" : { "enabled" : false, "value" : 0 }
-    },
-    {
-      "layers" : [
-        { "glass" : true, "image-name" : "black.svg", "name" : "black" },
-        { "glass" : true, "image-name" : "orange.svg", "name" : "orange" }
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "face.svg",
+          "name": "face"
+        }
       ],
-      "shadow" : { "kind" : "layer-color", "opacity" : 0.5 },
-      "specular" : true,
-      "translucency" : { "enabled" : true, "value" : 0.15 }
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
     },
     {
-      "layers" : [ { "glass" : true, "image-name" : "head.svg", "name" : "head" } ],
-      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
-      "specular" : true,
-      "translucency" : { "enabled" : true, "value" : 0.2 }
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "black.svg",
+          "name": "black"
+        },
+        {
+          "glass": true,
+          "image-name": "orange.svg",
+          "name": "orange"
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "head.svg",
+          "name": "head"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
     }
   ],
-  "supported-platforms" : { "squares" : [ "macOS" ] }
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
 }

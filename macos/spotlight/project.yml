@@ -23,7 +23,9 @@ targets:
       # document (open it in Icon Composer, inside Xcode.app, to edit) whose
       # layers are the SVGs in Assets/: head, the two patches, then the face.
       # Liquid Glass is on throughout; macOS draws it live, so a flat export
-      # only approximates it.
+      # only approximates it. No layer is translucent: in the dark icon style
+      # a translucent white head lets the red background through and she
+      # reads as a red cat.
       - path: trmrdev.icon
         buildPhase: resources
     info:
