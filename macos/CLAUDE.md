@@ -63,7 +63,7 @@ Five artifacts, each with one job:
 | `manifest.txt` | `<kind> <name> <why>` per line. Read by *both* `check` and `install` via the same `while read` loop — adding a dependency means one line here and nothing else. |
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
-| `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers switch, set up again, suspend or kill; a suspended one offers resume, set up again or kill. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
+| `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why
 `make clean` has nothing to remove.

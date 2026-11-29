@@ -19,9 +19,10 @@ property launcher : "@LAUNCHER@"
 property openMark : "  — open"
 property suspendedMark : "  — suspended"
 
-property actSwitch : "Switch to it"
-property actResume : "Resume"
-property actRebuild : "Set up again (kill, then open fresh)"
+-- Set up again is plain setup, the same idempotent run as picking a closed
+-- repo: an open workspace is raised and anything missing relaunched, a
+-- suspended one is resumed. Nothing is torn down first.
+property actSetup : "Set up again"
 property actSuspend : "Suspend (stop servers and apps, keep the session)"
 property actKill : "Kill (end the session)"
 
@@ -73,11 +74,11 @@ on run
 
 	if entry ends with openMark then
 		set repoName to text 1 thru ((length of entry) - (length of openMark)) of entry
-		set choices to {actSwitch, actRebuild, actSuspend, actKill}
+		set choices to {actSetup, actSuspend, actKill}
 		set question to repoName & " is open."
 	else if entry ends with suspendedMark then
 		set repoName to text 1 thru ((length of entry) - (length of suspendedMark)) of entry
-		set choices to {actResume, actRebuild, actKill}
+		set choices to {actSetup, actKill}
 		set question to repoName & " is suspended."
 	else
 		trmrdev(entry, "--no-upgrade")
@@ -87,10 +88,8 @@ on run
 	set choice to choose from list choices with title "trmrdev" with prompt question default items {item 1 of choices} OK button name "Do it"
 	if choice is false then return -- Esc
 	set choice to item 1 of choice
-	if choice is actSwitch or choice is actResume then
+	if choice is actSetup then
 		trmrdev(repoName, "--no-upgrade")
-	else if choice is actRebuild then
-		if trmrdev(repoName, "--kill") then trmrdev(repoName, "--no-upgrade")
 	else if choice is actSuspend then
 		trmrdev(repoName, "--suspend")
 	else
