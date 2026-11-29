@@ -131,7 +131,20 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, bool]":
         "Without --repo, pick from the workspaces that are open.",
     )
 
+    parser.add_argument(
+        "--list-open",
+        dest="list_open",
+        action="store_true",
+        help="print the repos whose workspace is open in Rex, one name per "
+        "line, and exit. The Spotlight app reads this to mark them.",
+    )
+
     args = parser.parse_args(argv)
+
+    if args.list_open:
+        for repo in open_workspaces():
+            print(repo.name)
+        sys.exit(0)
 
     repo = None
     if args.repo:
@@ -629,6 +642,27 @@ def build(layout: "dict[str, list[Pane]]", repo: Path) -> str:
     rex_call("session.focus_window",
              {"window_id": windows[0]["window_id"]}, session=session)
     return session
+
+
+def open_workspaces() -> "list[Path]":
+    """The repos under ~/dev whose workspace is open in Rex.
+
+    Asked of Rex, not the state file, and through find_session, so "open"
+    means exactly what reuse and --pack-up would find.
+    """
+    try:
+        labels = {s.get("label") for s in
+                  json.loads(rex("ls", "--json")).get("sessions", [])}
+    except (RexError, json.JSONDecodeError):
+        return []
+    if not DEV_ROOT.is_dir():
+        return []
+    state = load_state()
+    return [
+        repo for repo in sorted(DEV_ROOT.iterdir())
+        if repo.is_dir() and repo.name in labels
+        and find_session(repo, state.get(str(repo), {}).get("session", ""))
+    ]
 
 
 def find_session(repo: Path, session_id: str = "") -> str:

@@ -39,6 +39,9 @@ trmrdev -nu       # pick a repo with fzf and launch
 ```
 
 Or from anywhere: **Cmd-Space, type `trmrdev`**, pick a repo from the list.
+Workspaces already open are marked `— open`; picking one offers to switch to
+it, set it up again, or pack it up. It is keyboard only: arrows or typing to
+select, Return to confirm, Esc to cancel.
 `make install` builds that app at `~/Applications/trmrdev.app` from
 `trmrdev.applescript`; edit the source and run `make app` to rebuild it.
 

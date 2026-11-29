@@ -18,6 +18,7 @@ trmrdev -nu --repo X            # skip the picker; X is a name under ~/dev or a 
 trmrdev -u  | --upgrade         # brew upgrade first, then launch
 trmrdev -p  | --pack-up         # close a workspace again; pick from the open ones
 trmrdev -p  --repo X            # pack up that one
+trmrdev --list-open             # the repos open in Rex, one per line (the Spotlight app reads it)
 ```
 
 `-nu` is a multi-character single-dash option. argparse resolves it by exact
@@ -61,7 +62,7 @@ Five artifacts, each with one job:
 | `manifest.txt` | `<kind> <name> <why>` per line. Read by *both* `check` and `install` via the same `while read` loop — adding a dependency means one line here and nothing else. |
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
-| `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list, then `trmrdev --repo`. Compiled by `make app` with the launcher's path substituted. |
+| `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers switch, set up again, or pack up. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why
 `make clean` has nothing to remove.
@@ -172,8 +173,11 @@ the block inside `~/.zshrc` — the next install overwrites it.
 - **These setup steps cannot be scripted** and the workspace is degraded without
   them: Accessibility permission for whatever app launches `trmrdev` (only the
   companion apps' fullscreen needs it, and it is per launching app — switching
-  terminals means granting it again); Rex's own settings — Remote Control, Option
-as Alt, block cursor, the theme and a Nerd Font — which live in the app. Then
+  terminals means granting it again); Rex's **Remote Control**, which gates
+  every client action. Once it is on, Rex's other settings (Option as Alt,
+  block cursor, theme, font) ARE scriptable as client actions —
+  `rex -C <client> do client.setting.terminal.keyboard.option value=sends_alt`
+  and siblings; `rex -C <client> actions` lists them. Then
   `p10k configure` once. Report these rather than trying to automate them.
 - **`oh-my-zsh` is deliberately not installed by `make install`** — its installer
   rewrites `~/.zshrc` and would destroy the managed block. `install` only warns.
