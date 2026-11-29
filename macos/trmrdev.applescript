@@ -1,6 +1,6 @@
 -- trmrdev.app: the Spotlight entry point. Cmd-Space, type trmrdev, pick a repo.
 --
--- `make app` compiles this into ~/Applications/trmrdev.app, substituting the
+-- `make app` compiles this into /Applications/trmrdev.app, substituting the
 -- launcher's absolute path for the placeholder below. Edit this file, not the
 -- app, and re-run `make app`.
 --
