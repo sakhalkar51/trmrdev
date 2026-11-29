@@ -30,6 +30,7 @@ APP        := $(HOME)/Applications/trmrdev.app
 # which needs sudo.
 SPOTLIGHT  := $(HERE)/spotlight
 XCODE_DEV  := /Applications/Xcode.app/Contents/Developer
+LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 SWIFT_SRC  := $(SPOTLIGHT)/project.yml $(wildcard $(SPOTLIGHT)/Sources/*.swift)
 MANIFEST   := $(HERE)/manifest.txt
 NVIM_OVERLAY := $(HERE)/nvim
@@ -251,6 +252,9 @@ app: $(APP)
 
 $(APP): $(APP_SRC) $(SWIFT_SRC)
 	@mkdir -p '$(dir $(APP))' '$(SPOTLIGHT)/build'
+	@# Spotlight must not index the build folder: an app bundle left there is
+	@# offered beside the installed one, launching a stale copy.
+	@touch '$(SPOTLIGHT)/build/.metadata_never_index'
 	@sed 's|@LAUNCHER@|$(LAUNCHER)|' '$(APP_SRC)' > '$(SPOTLIGHT)/build/picker.applescript'
 	@set -e; \
 	if [ -d '$(XCODE_DEV)' ] && command -v xcodegen >/dev/null 2>&1; then \
@@ -261,6 +265,8 @@ $(APP): $(APP_SRC) $(SWIFT_SRC)
 	    TRMRDEV_LAUNCHER='$(LAUNCHER)' build; \
 	  rm -rf '$(APP)'; \
 	  ditto '$(SPOTLIGHT)/build/dd/Build/Products/Release/trmrdev.app' '$(APP)'; \
+	  $(LSREGISTER) -u '$(SPOTLIGHT)/build/dd/Build/Products/Release/trmrdev.app' >/dev/null 2>&1 || true; \
+	  rm -rf '$(SPOTLIGHT)/build/dd/Build/Products'; \
 	  echo 'make: built $(APP) — Cmd-Space, trmrdev: Return for the picker, Tab for Set Up / Suspend / Kill'; \
 	else \
 	  rm -rf '$(APP)'; \
@@ -269,7 +275,7 @@ $(APP): $(APP_SRC) $(SWIFT_SRC)
 	fi
 	@# Register it now, so Spotlight indexes the app and its intents without
 	@# waiting for its next pass.
-	@/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f '$(APP)' >/dev/null 2>&1 || true
+	@$(LSREGISTER) -f '$(APP)' >/dev/null 2>&1 || true
 	@mdimport '$(APP)' >/dev/null 2>&1 || true
 
 clean:
