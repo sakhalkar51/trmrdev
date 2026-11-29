@@ -221,10 +221,10 @@ final class PickerModel {
         reload()
         Notifier.post("\(action.done) \(repo.id)")
         focusRequest += 1
-        // Suspend and kill can quit apps, and macOS then makes some other app
-        // active, taking the keyboard with it. Set up means to leave you in
-        // Rex, so only the other two take trmrdev back to the front.
-        if action != .setUp { NSApp.activate() }
+        // The focus stays here, whatever the action did: the launcher brings
+        // nothing forward, and quitting an app could still hand the front to
+        // some other one.
+        NSApp.activate()
     }
 
     /// Bring the window up, narrowed to an action when one is given.

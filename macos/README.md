@@ -9,9 +9,10 @@ Pick a repo, get a Rex session named after it:
 | `dev` | runserver top-left, shell bottom-left, gitui right at full height |
 | `editor` | nvim with the file-tree sidebar focused |
 
-Plus VS Code opened on the repo, Firefox and Slack, each fullscreen on its own
-Space. Running it twice for the same repo raises that workspace rather than
-building a second one.
+Plus VS Code opened on the repo and Firefox, each fullscreen on its own Space,
+all opened in the background: the focus stays where you started it from.
+Slack is left to you, since it is not per repo. Running it twice for the
+same repo raises that workspace rather than building a second one.
 
 macOS only, and Homebrew-based.
 

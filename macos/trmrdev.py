@@ -94,7 +94,7 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, str]":
     parser = argparse.ArgumentParser(
         prog="trmrdev",
         description="Launch a per-repo workspace in Rex: a claude tab, a "
-        "3-pane dev tab, an editor tab, plus VS Code, Firefox and Slack. "
+        "3-pane dev tab, an editor tab, plus VS Code and Firefox. "
         "Dependencies are the Makefile's job: make install, make check.",
         epilog="Running trmrdev twice for the same repo raises the existing "
         "workspace instead of building a second one.",
@@ -408,10 +408,13 @@ def repo_servers(repo: Path) -> "list[int]":
 # (app name, System Events process name, opens the repo). The process name is
 # not derivable from the app name — Firefox Developer Edition reports itself as
 # lowercase "firefox", and Visual Studio Code as "Code".
+#
+# Slack is not here on purpose: it is not per repo, it raises itself once it
+# has loaded whatever the launch asked, and it is better left running all day
+# than started and quit with each workspace.
 DESKTOP_APPS = (
     ("Visual Studio Code", "Code", True),
     ("Firefox Developer Edition", "firefox", False),
-    ("Slack", "Slack", False),
 )
 
 # macOS exposes native fullscreen only as an accessibility attribute, so this
@@ -595,7 +598,9 @@ def ensure_rex() -> None:
     point of launching one."""
     if not REX_APP.is_dir():
         die(f"Rex is not installed at {REX_APP}")
-    subprocess.run(["open", "-a", str(REX_APP)], check=False, env=clean_env())
+    # -g: running, not in front. The launcher never moves the focus; whoever
+    # ran it — the trmrdev app, or a terminal — keeps it.
+    subprocess.run(["open", "-g", "-a", str(REX_APP)], check=False, env=clean_env())
 
 
 def block(pane: "Pane") -> dict:
@@ -918,9 +923,8 @@ def main() -> None:
     save_state(state)
 
     fullscreen_desktop_apps()
-    # Fullscreening the companions left the screen on Slack's Space; come back
-    # to the terminal, which is where the work starts, and onto this session.
-    subprocess.run(["open", "-a", str(REX_APP)], check=False, env=clean_env())
+    # Select the session in Rex, without bringing Rex forward: the focus
+    # stays with whoever ran this.
     show_session(session)
 
 
@@ -969,7 +973,10 @@ def close_workspace(repo: Path, kill: bool) -> None:
     # turns the lights off; a suspended workspace needs no apps. When others
     # still need them, the record of what trmrdev launched moves to one of
     # those, so whichever closes last can still quit them.
-    ours = list(entry.get("launched", [])) if entry else []
+    # Only apps still in DESKTOP_APPS: an older run may have recorded one
+    # trmrdev no longer manages (Slack), and that one is not ours to quit.
+    managed = {name for name, _, _ in DESKTOP_APPS}
+    ours = [n for n in (entry.get("launched", []) if entry else []) if n in managed]
     if entry is not None and str(repo) in state:
         state[str(repo)]["launched"] = []
     active = sorted(k for k, v in state.items()

@@ -180,9 +180,10 @@ non-obvious comments exist because the naive version was wrong:
   shows what it did. After any action the list is refreshed, the repo just
   acted on stays selected, and a macOS notification (`Sources/Notifier.swift`)
   says what happened, or what failed. Companion apps launch in the
-  background (`open -g`, and fullscreen without raising them). An app can
-  still raise itself once loaded — Slack does — and no launch flag stops
-  that.
+  background (`open -g`, and fullscreen without raising them), and so does
+  Rex: the launcher never moves the focus, and the app takes the front back
+  after every action. Slack is not a companion app: it raises itself once
+  loaded whatever the launch asks, and it is not per repo.
 - **Edit mode chooses the app's repos.** ⌘E lists every folder; toggling
   one saves it in the app's own preferences (`Sources/HiddenRepos.swift`).
   Hidden repos leave the window and the Tab actions' repo choices; the
