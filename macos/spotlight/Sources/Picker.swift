@@ -92,7 +92,10 @@ final class PickerModel {
     /// Pushed when an open or suspended repo is chosen: its actions.
     var path: [Repo] = []
     var actionSelection: WorkspaceAction.ID?
-    var busy: String?
+    /// The action running now, and on which repo: its button shows the
+    /// loading state, and every other button waits.
+    var running: (action: WorkspaceAction, repo: Repo.ID)?
+    var busy: Bool { running != nil }
     var failure: String?
     /// The last action that finished, until the next one starts.
     var status: String?
@@ -136,7 +139,7 @@ final class PickerModel {
 
     /// Return, or a row's button.
     func choose(_ repo: Repo) {
-        guard busy == nil else { return }
+        guard !busy else { return }
         selection = repo.id
         if let scope {
             run(scope, on: repo)
@@ -161,14 +164,14 @@ final class PickerModel {
     }
 
     func run(_ action: WorkspaceAction, on repo: Repo) {
-        guard busy == nil else { return }
-        busy = "\(action.title) \(repo.id)…"
+        guard !busy else { return }
+        running = (action, repo.id)
         failure = nil
         status = nil
         Task.detached {
             let result = Result { try Launcher.run([action.rawValue, "--repo", repo.id]) }
             await MainActor.run {
-                self.busy = nil
+                self.running = nil
                 switch result {
                 case .success: self.finished(action, on: repo)
                 case .failure(let error):
@@ -230,14 +233,6 @@ struct PickerView: View {
                     Button("Show All") { model.scope = nil; model.reload() }
                 }
             }
-            if let busy = model.busy {
-                ToolbarItem(placement: .status) {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text(busy).foregroundStyle(.secondary)
-                    }
-                }
-            }
         }
         .safeAreaInset(edge: .bottom) { StatusLine(model: model) }
         .frame(minWidth: 520, minHeight: 380)
@@ -265,11 +260,9 @@ struct RepoList: View {
                         .font(.body)
                         .foregroundStyle(.secondary)
                 }
-                Button(model.buttonTitle(for: repo)) { model.choose(repo) }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .focusable(false)
-                    .disabled(model.busy != nil)
+                RowButton(title: model.buttonTitle(for: repo),
+                          loading: model.running?.repo == repo.id,
+                          disabled: model.busy) { model.choose(repo) }
             }
             .imageScale(.large)
             .padding(12)   // the same on all four sides
@@ -316,11 +309,9 @@ struct ActionList: View {
                     Image(systemName: action.symbol)
                 }
                 Spacer()
-                Button(action.title) { model.run(action, on: repo) }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .focusable(false)
-                    .disabled(model.busy != nil)
+                RowButton(title: action.title,
+                          loading: model.running?.repo == repo.id && model.running?.action == action,
+                          disabled: model.busy) { model.run(action, on: repo) }
             }
             .imageScale(.large)
             .padding(12)   // the same on all four sides
@@ -344,10 +335,34 @@ struct ActionList: View {
             return .handled
         }
         .onKeyPress(.delete) {
-            if model.busy == nil { model.path.removeAll() }
+            if !model.busy { model.path.removeAll() }
             return .handled
         }
         .onKeyPress(.escape) { .handled }
+    }
+}
+
+/// A row's button: stock .glass, large. While its own action runs, the
+/// label gives way to a spinner in the same space, so the row does not move;
+/// while any action runs, it is disabled. It never takes keyboard focus.
+struct RowButton: View {
+    let title: String
+    let loading: Bool
+    let disabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Text(title).opacity(loading ? 0 : 1)
+                if loading { ProgressView().controlSize(.small) }
+            }
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .focusable(false)
+        .disabled(disabled)
+        .accessibilityLabel(loading ? "\(title), running" : title)
     }
 }
 
