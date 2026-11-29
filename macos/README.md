@@ -39,8 +39,8 @@ trmrdev -nu       # pick a repo with fzf and launch
 ```
 
 Or from anywhere: **Cmd-Space, type `trmrdev`**, pick a repo from the list.
-Workspaces already open are marked `— open`; picking one offers to switch to
-it, set it up again, or pack it up. It is keyboard only: arrows or typing to
+Workspaces already open are marked `— open` or `— suspended`; picking one
+offers to switch to (or resume) it, set it up again, suspend it, or kill it. It is keyboard only: arrows or typing to
 select, Return to confirm, Esc to cancel.
 `make install` builds that app at `~/Applications/trmrdev.app` from
 `trmrdev.applescript`; edit the source and run `make app` to rebuild it.
@@ -53,23 +53,31 @@ select, Return to confirm, Esc to cancel.
 | `trmrdev` | the quick help |
 | `trmrdev -nu` | pick a repo and open its workspace (`--no-upgrade`) |
 | `trmrdev -u` | `brew upgrade` first, then open (`--upgrade`) |
-| `trmrdev -p` | pack one up again; pick from what is open (`--pack-up`) |
-| `trmrdev -p --repo zeus` | pack up that one |
+| `trmrdev -s --repo zeus` | suspend it: servers and apps stop, the session stays (`--suspend`) |
+| `trmrdev -k --repo zeus` | kill it: the session ends too (`--kill`) |
+| `trmrdev -s` / `-k` | pick which from what is open |
 | `trmrdev --help` | every launch option |
 
-Opening and packing up are both idempotent. Opening a repo that is already
-open raises it rather than building a second copy; packing up one that is
-already packed up says so and changes nothing.
+Opening, suspending and killing are all idempotent. Opening a repo that is
+already open raises it rather than building a second copy; suspending or
+killing one twice says so the second time and changes nothing.
 
 The workspace lives in the Rex server, not in the app's window: closing the
 window or quitting Rex leaves it running, and the next `trmrdev --repo X`
-re-attaches to it. Only packing up ends it.
+re-attaches to it.
 
-Packing up kills **that repo's Rex session** — every tab and pane in it,
-including any you added there. Other sessions are untouched. It also ends the dev servers
-running in that repo, which outlive their pane often enough to matter, and
-quits the apps *it* started. An app you already had open is not its to close,
-and it stays put while any other workspace is still open.
+**Suspend** ends the dev servers running in that repo (they outlive their
+pane often enough to matter) and quits the apps *trmrdev* started, but keeps
+the Rex session: claude, the shells and their scrollback survive. Opening it
+again resumes it — the apps come back and `runserver` restarts in its pane.
+
+**Kill** does all of that and also ends **that repo's Rex session** — every
+tab and pane in it, including any you added there. Other sessions are
+untouched.
+
+Either way, an app you already had open is not trmrdev's to close, and the
+ones it did start stay put while any other *active* workspace still needs
+them; a suspended workspace needs none.
 
 ## Things you must do by hand
 

@@ -15,12 +15,15 @@
 
 property launcher : "@LAUNCHER@"
 -- Appended, not prefixed: type-to-select matches the START of an entry, so
--- typing a repo's first letters must still find it whether it is open or not.
+-- typing a repo's first letters must still find it whatever its state.
 property openMark : "  — open"
+property suspendedMark : "  — suspended"
 
 property actSwitch : "Switch to it"
-property actRebuild : "Set up again (pack up, then open fresh)"
-property actPackUp : "Pack up"
+property actResume : "Resume"
+property actRebuild : "Set up again (kill, then open fresh)"
+property actSuspend : "Suspend (stop servers and apps, keep the session)"
+property actKill : "Kill (end the session)"
 
 on run
 	set listing to do shell script "find \"$HOME/dev\" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -exec basename {} \\; | sort -f"
@@ -29,12 +32,27 @@ on run
 		return
 	end if
 
-	-- Which workspaces are open is asked of the launcher, which asks Rex.
-	-- Failing that, nothing is marked open and opening still works.
+	-- Which workspaces are open, and which suspended, is asked of the
+	-- launcher, which asks Rex: one "<name><TAB><open|suspended>" per line.
+	-- Failing that, nothing is marked and opening still works.
+	set openOnes to {}
+	set suspendedOnes to {}
 	try
-		set openOnes to paragraphs of (do shell script quoted form of launcher & " --list-open")
+		set statusLines to paragraphs of (do shell script quoted form of launcher & " --list-open")
+		set AppleScript's text item delimiters to tab
+		repeat with statusLine in statusLines
+			set fields to text items of (statusLine as text)
+			if (count of fields) is 2 then
+				if item 2 of fields is "suspended" then
+					set end of suspendedOnes to item 1 of fields
+				else
+					set end of openOnes to item 1 of fields
+				end if
+			end if
+		end repeat
+		set AppleScript's text item delimiters to ""
 	on error
-		set openOnes to {}
+		set AppleScript's text item delimiters to ""
 	end try
 
 	set entries to {}
@@ -42,6 +60,8 @@ on run
 		set repoName to repoName as text
 		if openOnes contains repoName then
 			set end of entries to repoName & openMark
+		else if suspendedOnes contains repoName then
+			set end of entries to repoName & suspendedMark
 		else
 			set end of entries to repoName
 		end if
@@ -53,18 +73,28 @@ on run
 
 	if entry ends with openMark then
 		set repoName to text 1 thru ((length of entry) - (length of openMark)) of entry
-		set choice to choose from list {actSwitch, actRebuild, actPackUp} with title "trmrdev" with prompt repoName & " is already open." default items {actSwitch} OK button name "Do it"
-		if choice is false then return -- Esc
-		set choice to item 1 of choice
-		if choice is actSwitch then
-			trmrdev(repoName, "--no-upgrade")
-		else if choice is actRebuild then
-			if trmrdev(repoName, "--pack-up") then trmrdev(repoName, "--no-upgrade")
-		else
-			trmrdev(repoName, "--pack-up")
-		end if
+		set choices to {actSwitch, actRebuild, actSuspend, actKill}
+		set question to repoName & " is open."
+	else if entry ends with suspendedMark then
+		set repoName to text 1 thru ((length of entry) - (length of suspendedMark)) of entry
+		set choices to {actResume, actRebuild, actKill}
+		set question to repoName & " is suspended."
 	else
 		trmrdev(entry, "--no-upgrade")
+		return
+	end if
+
+	set choice to choose from list choices with title "trmrdev" with prompt question default items {item 1 of choices} OK button name "Do it"
+	if choice is false then return -- Esc
+	set choice to item 1 of choice
+	if choice is actSwitch or choice is actResume then
+		trmrdev(repoName, "--no-upgrade")
+	else if choice is actRebuild then
+		if trmrdev(repoName, "--kill") then trmrdev(repoName, "--no-upgrade")
+	else if choice is actSuspend then
+		trmrdev(repoName, "--suspend")
+	else
+		trmrdev(repoName, "--kill")
 	end if
 end run
 

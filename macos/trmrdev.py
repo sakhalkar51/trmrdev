@@ -23,7 +23,8 @@ Where it lands:
 
 The session lives in the Rex server, not in the app's window: close the
 window, or quit Rex, and the workspace is still there for the next
-`trmrdev --repo X` to re-attach to. Only --pack-up ends it.
+`trmrdev --repo X` to re-attach to. --suspend stops its servers and apps
+but keeps it; only --kill ends it.
 
 Rex is driven through its own `rex` CLI, so there is no third-party module to
 install — hence no venv.
@@ -64,12 +65,14 @@ QUICK_HELP = """trmrdev — a per-repo workspace in Rex
   trmrdev -nu                       pick a repo with fzf, then launch
   trmrdev -nu --repo zeus           skip the picker
   trmrdev -u                        brew upgrade first, then launch
-  trmrdev -p                        pack up a workspace: pick from what is open
-  trmrdev -p --repo zeus            pack up that one
+  trmrdev -s --repo zeus            suspend it: servers and apps stop, the
+                                    Rex session stays for the next open
+  trmrdev -k --repo zeus            kill it: the Rex session ends too
+  trmrdev -s | -k                   pick from what is open
   trmrdev --help                    every launch option
 
 The long forms all still work: -nu is --no-upgrade, -u is --upgrade,
--p is --pack-up.
+-s is --suspend, -k is --kill.
 
 Dependencies live in the Makefile, not here:
 
@@ -78,10 +81,11 @@ Dependencies live in the Makefile, not here:
 
 Bare `trmrdev` prints this. Skipping the upgrade is the default, so
 --no-upgrade is how you say "just launch" out loud. Running it twice for the
-same repo raises that workspace rather than building a second one."""
+same repo raises that workspace rather than building a second one, and
+resumes it if it was suspended."""
 
 
-def parse_args(argv: list[str]) -> "tuple[bool, Path | None, bool]":
+def parse_args(argv: list[str]) -> "tuple[bool, Path | None, str]":
     # Bare `trmrdev` says what it can do rather than launching something.
     if not argv:
         print(QUICK_HELP)
@@ -121,29 +125,39 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, bool]":
         "to draw in, such as an Apple Shortcut.",
     )
 
-    parser.add_argument(
-        "-p", "--pack-up",
-        dest="pack_up",
-        action="store_true",
-        help="pack up the workspace for --repo instead of opening it: the "
-        "tabs it created, its dev servers, and any app this tool started for "
-        "it. The window itself and any tab you opened are left alone. "
-        "Without --repo, pick from the workspaces that are open.",
+    close = parser.add_mutually_exclusive_group()
+    close.add_argument(
+        "-s", "--suspend",
+        dest="action", action="store_const", const="suspend",
+        help="suspend the workspace for --repo instead of opening it: stop "
+        "its dev servers and the apps this tool started, keep the Rex session "
+        "so the next open resumes it. Without --repo, pick an active one.",
     )
+    close.add_argument(
+        "-k", "--kill",
+        dest="action", action="store_const", const="kill",
+        help="kill the workspace for --repo: everything --suspend does, and "
+        "end the Rex session with every tab and pane in it. Without --repo, "
+        "pick from the open ones.",
+    )
+    parser.set_defaults(action="open")
 
     parser.add_argument(
         "--list-open",
         dest="list_open",
         action="store_true",
-        help="print the repos whose workspace is open in Rex, one name per "
-        "line, and exit. The Spotlight app reads this to mark them.",
+        help="print each repo whose workspace is open in Rex as "
+        "'<name><TAB>open' or '<name><TAB>suspended', and exit. The "
+        "Spotlight app reads this to mark them.",
     )
 
     args = parser.parse_args(argv)
 
     if args.list_open:
+        state = load_state()
         for repo in open_workspaces():
-            print(repo.name)
+            suspended = state.get(str(repo), {}).get("suspended")
+            print(f"{repo.name}\t{'suspended' if suspended else 'open'}")
         sys.exit(0)
 
     repo = None
@@ -155,7 +169,7 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, bool]":
         if not repo.is_dir():
             die(f"not a directory: {repo}")
 
-    return args.upgrade, repo, args.pack_up
+    return args.upgrade, repo, args.action
 
 
 def has_tty() -> bool:
@@ -343,7 +357,7 @@ def app_running(app_name: str) -> bool:
     pgrep is not trustworthy here: it failed to match Ghostty at all — not by
     name, not with -f against the full command line — even while Ghostty was
     the parent of the shell asking. `ps` sees it. Getting this wrong is not
-    cosmetic: a false "not running" means --pack-up quits an app the owner
+    cosmetic: a false "not running" means --kill quits an app the owner
     had open before trmrdev ran.
 
     Matching the bundle path also sidesteps guessing executable names, which
@@ -438,7 +452,8 @@ def start_desktop_apps(repo: Path) -> "list[str]":
     Fullscreen comes later, so the apps get their startup time for free while
     the workspace is being built.
 
-    Whether *we* started an app decides whether --pack-up may quit it later. An
+    Whether *we* started an app decides whether --suspend or --kill may quit
+    it later. An
     app the owner already had open is not ours to close, and the only moment
     that is knowable is here, before we launch anything.
     """
@@ -648,7 +663,7 @@ def open_workspaces() -> "list[Path]":
     """The repos under ~/dev whose workspace is open in Rex.
 
     Asked of Rex, not the state file, and through find_session, so "open"
-    means exactly what reuse and --pack-up would find.
+    means exactly what reuse, --suspend and --kill would find.
     """
     try:
         labels = {s.get("label") for s in
@@ -705,6 +720,31 @@ def show_session(session: str) -> None:
               file=sys.stderr)
 
 
+def resume(session: str, repo: Path, layout: "dict[str, list[Pane]]") -> None:
+    """Restart what --suspend stopped: the dev server, in its own pane.
+
+    The pane is found by its label, and only typed into when no server of
+    this repo is running — otherwise the text would go to runserver's stdin.
+    The apps need nothing here: opening launches them as it always does.
+    """
+    if not find_manage(repo) or repo_servers(repo):
+        return
+    server = layout["dev"][0]
+    try:
+        view = rex_call("session.view", {}, session=session)
+    except RexError:
+        return
+    for window in view.get("windows", []):
+        for layer in window.get("layers", []):
+            for block in layer.get("blocks", []):
+                if block.get("label") == server.label:
+                    rex_call("com.superlogical.terminal.write", {
+                        "block_id": block["block_id"],
+                        "args": {"data": server.command + "\n"},
+                    }, session=session)
+                    return
+
+
 def kill_session(session: str) -> bool:
     try:
         rex("kill", session)
@@ -716,10 +756,13 @@ def kill_session(session: str) -> bool:
 # --------------------------------------------------------------------- main
 
 def main() -> None:
-    upgrade, repo, packing_up = parse_args(sys.argv[1:])
+    upgrade, repo, action = parse_args(sys.argv[1:])
 
-    if packing_up:
-        pack_up_workspace(repo or pick_open_workspace())
+    if action == "suspend":
+        close_workspace(repo or pick_open_workspace("suspend", False), kill=False)
+        return
+    if action == "kill":
+        close_workspace(repo or pick_open_workspace("kill", True), kill=True)
         return
 
     if upgrade:
@@ -741,7 +784,10 @@ def main() -> None:
     entry = state.get(str(repo), {})
 
     session = find_session(repo, entry.get("session", ""))
-    if session:
+    if session and entry.get("suspended"):
+        resume(session, repo, layout)
+        print(f"trmrdev: resumed {repo.name}", file=sys.stderr)
+    elif session:
         print(f"trmrdev: {repo.name} workspace already up, raising it", file=sys.stderr)
     else:
         try:
@@ -749,11 +795,12 @@ def main() -> None:
         except (RexError, KeyError, IndexError, json.JSONDecodeError) as error:
             die(f"Rex refused to build the workspace: {error}")
 
-    # Record what is open so --pack-up can undo exactly this. Re-opening merges
+    # Record what is open so --suspend and --kill can undo exactly this. Re-opening merges
     # rather than overwrites: the second run launches nothing, and forgetting
     # what the first run started would strand those apps open forever.
     entry["launched"] = sorted(set(entry.get("launched", [])) | set(launched))
     entry["session"] = session
+    entry.pop("suspended", None)
     # Keys from the Ghostty era name tabs that no longer exist.
     entry.pop("tabs", None)
     entry.pop("window", None)
@@ -769,17 +816,26 @@ def main() -> None:
 
 
 
-# ------------------------------------------------------------------ pack up
+# ------------------------------------------------------- suspend and kill
 
-def pack_up_workspace(repo: Path) -> None:
-    """Pack up one open workspace, undoing only what that open did.
+def close_workspace(repo: Path, kill: bool) -> None:
+    """Suspend or kill one workspace, undoing only what opening it did.
 
-    Idempotent in both directions: closing what is already closed reports so
-    and changes nothing, and every step below is skipped when its target is
-    already gone.
+    Both stop the repo's dev servers and quit the apps trmrdev launched, once
+    no other ACTIVE workspace still needs them. Suspend keeps the Rex session
+    — claude, the shells, their scrollback — and marks it suspended, so the
+    next open resumes it. Kill ends the session and forgets the workspace.
+
+    Idempotent: suspending what is suspended, or killing what is gone, reports
+    so and changes nothing.
     """
     state = load_state()
-    entry = state.pop(str(repo), None)
+    entry = state.get(str(repo))
+    already_suspended = bool(entry and entry.get("suspended"))
+
+    # No record does not mean nothing is open: a run that died before saving
+    # still left a real session. find_session falls back to the repo label.
+    session = find_session(repo, entry.get("session", "") if entry else "")
 
     servers = repo_servers(repo)
     for pid in servers:
@@ -788,24 +844,36 @@ def pack_up_workspace(repo: Path) -> None:
         except ProcessLookupError:
             pass
 
-    # No record does not mean nothing is open: a run that died before saving
-    # still left a real session. find_session falls back to the repo label.
-    session = find_session(repo, entry.get("session", "") if entry else "")
-    # The whole session goes: every tab and pane in it, including any you
-    # added — it is this repo's workspace, not a shared window.
-    session_closed = bool(session) and kill_session(session)
+    session_closed = False
+    if kill:
+        # The whole session goes: every tab and pane in it, including any you
+        # added — it is this repo's workspace, not a shared window.
+        session_closed = bool(session) and kill_session(session)
+        state.pop(str(repo), None)
+    elif session:
+        entry = entry or {}
+        entry["session"] = session
+        entry["suspended"] = True
+        state[str(repo)] = entry
 
-    # Quit only what this workspace started, and only once no other workspace
-    # is still relying on it. Apps are machine-wide but workspaces are not, so
-    # the last one out turns the lights off.
+    # Apps are machine-wide but workspaces are not, so the last ACTIVE one out
+    # turns the lights off; a suspended workspace needs no apps. When others
+    # still need them, the record of what trmrdev launched moves to one of
+    # those, so whichever closes last can still quit them.
     ours = list(entry.get("launched", [])) if entry else []
+    if entry is not None and str(repo) in state:
+        state[str(repo)]["launched"] = []
+    active = sorted(k for k, v in state.items()
+                    if k != str(repo) and not v.get("suspended"))
     quit_names: list[str] = []
-    if ours and not state:
+    if ours and not active:
         for name in ours:
             if quit_app(name):
                 quit_names.append(name)
     elif ours:
-        remaining = ", ".join(sorted(Path(k).name for k in state))
+        heir = state[active[0]]
+        heir["launched"] = sorted(set(heir.get("launched", [])) | set(ours))
+        remaining = ", ".join(Path(k).name for k in active)
         print(
             f"trmrdev: leaving {', '.join(ours)} open — still needed by {remaining}",
             file=sys.stderr,
@@ -813,8 +881,14 @@ def pack_up_workspace(repo: Path) -> None:
 
     save_state(state)
 
-    if not (entry or session_closed or servers):
+    if kill and not (entry or session_closed or servers):
         print(f"trmrdev: nothing open for {repo.name}", file=sys.stderr)
+        return
+    if not kill and not session:
+        print(f"trmrdev: nothing open for {repo.name}", file=sys.stderr)
+        return
+    if not kill and already_suspended and not (servers or quit_names):
+        print(f"trmrdev: {repo.name} is already suspended", file=sys.stderr)
         return
 
     did = []
@@ -824,22 +898,25 @@ def pack_up_workspace(repo: Path) -> None:
         did.append(f"{len(servers)} dev server{'s' if len(servers) > 1 else ''}")
     if quit_names:
         did.append(", ".join(quit_names))
-    print(f"trmrdev: closed {repo.name} ({'; '.join(did) or 'state only'})", file=sys.stderr)
+    verb = "killed" if kill else "suspended"
+    print(f"trmrdev: {verb} {repo.name} ({'; '.join(did) or 'state only'})",
+          file=sys.stderr)
 
 
-def pick_open_workspace() -> Path:
-    """Which workspace to close, chosen from the ones actually open."""
+def pick_open_workspace(prompt: str, include_suspended: bool) -> Path:
+    """Which workspace to act on, chosen from the ones actually open."""
     state = load_state()
-    if not state:
+    keys = sorted(k for k, v in state.items()
+                  if include_suspended or not v.get("suspended"))
+    if not keys:
         die("no workspaces are open")
-    keys = sorted(state)
     if len(keys) == 1:
         return Path(keys[0])
     if not has_tty() or not shutil.which("fzf"):
         listing = "\n  ".join(Path(k).name for k in keys)
-        die(f"name the one to close with --repo. Open:\n  {listing}")
+        die(f"name the one to {prompt} with --repo. Open:\n  {listing}")
     picked = subprocess.run(
-        ["fzf", "--prompt=close > "],
+        ["fzf", f"--prompt={prompt} > "],
         input="\n".join(keys), capture_output=True, text=True,
     )
     chosen = picked.stdout.strip().splitlines()

@@ -16,9 +16,10 @@ make app        # build ~/Applications/trmrdev.app, the Spotlight entry (install
 trmrdev -nu | --no-upgrade      # pick a repo with fzf, launch the workspace
 trmrdev -nu --repo X            # skip the picker; X is a name under ~/dev or a full path
 trmrdev -u  | --upgrade         # brew upgrade first, then launch
-trmrdev -p  | --pack-up         # close a workspace again; pick from the open ones
-trmrdev -p  --repo X            # pack up that one
-trmrdev --list-open             # the repos open in Rex, one per line (the Spotlight app reads it)
+trmrdev -s  | --suspend         # stop servers and apps, keep the Rex session; pick from the active ones
+trmrdev -k  | --kill            # all of that, and end the session; pick from the open ones
+trmrdev -s  --repo X            # suspend that one (-k: kill it)
+trmrdev --list-open             # '<repo>\t<open|suspended>' per open workspace (the Spotlight app reads it)
 ```
 
 `-nu` is a multi-character single-dash option. argparse resolves it by exact
@@ -62,7 +63,7 @@ Five artifacts, each with one job:
 | `manifest.txt` | `<kind> <name> <why>` per line. Read by *both* `check` and `install` via the same `while read` loop — adding a dependency means one line here and nothing else. |
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
-| `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers switch, set up again, or pack up. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
+| `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers switch, set up again, suspend or kill; a suspended one offers resume, set up again or kill. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why
 `make clean` has nothing to remove.
@@ -101,7 +102,11 @@ CLI — on PATH, or straight out of the app bundle:
 
 **Sessions outlive the app.** They live in the Rex server, so closing the
 window or quitting Rex leaves the workspace running, and the next launch
-re-attaches. `--pack-up` is the only thing that ends one.
+re-attaches. `--suspend` stops the servers and apps but keeps the session,
+and marks it `"suspended": true` in the state file (Rex has nowhere to keep
+that); the next open runs `resume()`, which retypes the server pane's command.
+`--kill` is the only thing that ends a session. Both go through
+`close_workspace()`.
 
 ### trmrdev.py: how the workspace is built
 
@@ -141,16 +146,18 @@ non-obvious comments exist because the naive version was wrong:
   signature, so a rebuild on every install would silently revoke the grant.
 - **`make link`** refuses to overwrite a non-symlink; **`make install`** never
   touches an existing `~/.config/nvim`.
-- **`--pack-up` kills the repo's session and nothing else.** Every tab and pane
+- **`--kill` ends the repo's session and nothing else.** Every tab and pane
   in it goes, including ones you added there; other sessions are untouched.
 - **Only apps this tool started are quit**, recorded at open time *before*
   launching anything — that is the one moment "was it already running" is
   knowable. An app you had open is not ours, and even ours stay while another
-  workspace is still open.
-- **Neither reuse nor pack-up trusts the state file.** Both rediscover the
+  *active* (not suspended) workspace is still open. When they stay, the record
+  that we launched them moves to one of those workspaces; dropping it with the
+  closing one meant the last workspace out could never quit them.
+- **Neither reuse, suspend nor kill trusts the state file.** Both rediscover the
   session by its label and `TAB_TITLES` windows, so a workspace built by a run
   that died before saving is still reachable. Delete the state file and
-  `--pack-up --repo X` still works.
+  `--kill --repo X` still works.
 - **The repo's dev servers are ended explicitly** by matching working directory:
   a `manage.py runserver` routinely survives its pane closing and keeps the port.
 
