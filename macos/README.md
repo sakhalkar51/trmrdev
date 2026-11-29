@@ -41,7 +41,7 @@ trmrdev -nu       # pick a repo with fzf and launch
 Or use the **trmrdev app**: from the Dock, or **Cmd-Space, type `trmrdev`**.
 
 - **Return** (or a click in the Dock) opens its window, a stock macOS
-  window listing every repo, open and suspended ones first and labelled,
+  window in Rex's glass and colours (read from Rex's theme) listing every repo, open and suspended ones first and labelled,
   with a search field in its toolbar. It is driven entirely from the
   keyboard: ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to jump, type a
   name to jump to it; Return to choose; Backspace (or ⌘[) to

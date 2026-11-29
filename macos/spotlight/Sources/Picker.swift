@@ -1,7 +1,7 @@
 // trmrdev's window, in stock SwiftUI: a List of repos with selection, a
 // .searchable toolbar field, and a NavigationStack that pushes an open repo's
 // actions. Liquid Glass, corners, selection highlight, toolbar and back
-// button are all the system's own.
+// button are all the system's own; the colours are Rex's (RexTheme.swift).
 //
 // The keys the system already gives a List — ↑ ↓, Page Up / Page Down,
 // type-to-jump — are left to it. Added on top:
@@ -234,7 +234,7 @@ struct PickerView: View {
                 ToolbarItem(placement: .status) {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text(busy).foregroundStyle(.secondary)
+                        Text(busy).foregroundStyle(RexTheme.current.subtext)
                     }
                 }
             }
@@ -245,6 +245,7 @@ struct PickerView: View {
             model.openWindow = { [openWindow] in openWindow(id: "main") }
         }
         .background(ZoomDisabler())
+        .rexTheme()
     }
 }
 
@@ -262,7 +263,7 @@ struct RepoList: View {
                 if let state = repo.state {
                     Label(state, systemImage: state == "open" ? "play.circle.fill" : "pause.circle.fill")
                         .font(.body)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RexTheme.current.subtext)
                 }
                 Button(model.buttonTitle(for: repo)) { model.choose(repo) }
                     .buttonStyle(.glass)
@@ -309,7 +310,7 @@ struct ActionList: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(action.title).font(.title3)
-                        Text(action.detail).font(.body).foregroundStyle(.secondary)
+                        Text(action.detail).font(.body).foregroundStyle(RexTheme.current.subtext)
                     }
                 } icon: {
                     Image(systemName: action.symbol)
@@ -363,7 +364,7 @@ struct StatusLine: View {
                 .padding(.horizontal).padding(.vertical, 8)
         } else if let status = model.status {
             Label(status, systemImage: "checkmark.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RexTheme.current.subtext)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal).padding(.vertical, 8)
         }

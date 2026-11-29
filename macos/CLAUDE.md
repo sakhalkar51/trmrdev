@@ -170,6 +170,12 @@ non-obvious comments exist because the naive version was wrong:
   green button is disabled (no zoom, no full screen); close and minimise
   work. A click on a row only selects it; each row's `.glass` button acts,
   through the same `choose()` as Return, and never takes keyboard focus.
+- **Rex's glass theme, read from Rex.** `Sources/RexTheme.swift` reads
+  Rex's dark theme from its preferences (`Workspace.darkThemeID` into
+  `Workspace.customThemes`) at launch: base, text, ANSI 7 as secondary text,
+  ANSI 4 as accent. The window background is the system glass material
+  tinted with the base, as Rex's "Tint with theme" style draws itself.
+  A theme not stored there (a built-in one) falls back to Catppuccin Mocha.
 - **One window, ever.** Opening the app or clicking its Dock icon shows it;
   closing it keeps the app running, as any Mac app does. An intent without
   a repo narrows that same window; one with a repo runs and the window
