@@ -11,7 +11,7 @@ make clean      # nothing to remove; kept so the verb exists
 make eza        # install the eza catppuccin theme (install calls it)
 make zshrc      # re-splice the ~/.zshrc block (install calls it)
 make link       # relink $(brew --prefix)/bin/trmrdev and bin/rex (install calls it)
-make app        # build ~/Applications/trmrdev.app, the Spotlight entry (install calls it; Swift + App Intents with Xcode, AppleScript picker without)
+make app        # build /Applications/trmrdev.app, the Spotlight entry (install calls it; Swift + App Intents with Xcode, AppleScript picker without)
 
 trmrdev -nu | --no-upgrade      # pick a repo with fzf, launch the workspace
 trmrdev -nu --repo X            # skip the picker; X is a name under ~/dev or a full path
@@ -63,7 +63,7 @@ Six artifacts, each with one job:
 | `manifest.txt` | `<kind> <name> <why>` per line. Read by *both* `check` and `install` via the same `while read` loop — adding a dependency means one line here and nothing else. |
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
-| `trmrdev.applescript` | Source of `~/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
+| `trmrdev.applescript` | Source of `/Applications/trmrdev.app`, the Spotlight entry: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
 | `spotlight/` | The Swift `trmrdev.app`: `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill, each with a `Repo` parameter) and, on a normal open, runs the picker above, bundled as `Picker.scpt`. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why

@@ -47,7 +47,7 @@ Workspaces already open are marked `— open` or `— suspended`; picking one
 offers to set it up again (the same idempotent setup: raise it, relaunch what
 is missing, resume it if suspended), suspend it, or kill it. It is keyboard only: arrows or typing to
 select, Return to confirm, Esc to cancel.
-`make install` builds that app at `~/Applications/trmrdev.app`. The Tab
+`make install` builds that app at `/Applications/trmrdev.app`. The Tab
 actions are App Intents, which only Xcode can build: with Xcode installed it
 is the Swift app in `spotlight/`, which carries the picker inside it; without,
 it is the picker alone. Edit `trmrdev.applescript` (the picker) or

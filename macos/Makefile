@@ -22,8 +22,13 @@ HERE  := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 LAUNCHER   := $(HERE)/trmrdev.py
 BLOCK      := $(HERE)/zshrc-block.zsh
 APP_SRC    := $(HERE)/trmrdev.applescript
-# Spotlight indexes ~/Applications, so an app there is reachable with Cmd-Space.
-APP        := $(HOME)/Applications/trmrdev.app
+# /Applications, not ~/Applications: Finder's sidebar "Applications" and
+# the Apps view show only /Applications, so an app in ~/Applications is
+# reachable from Spotlight but invisible where people look for it. Admin
+# accounts can write there without sudo.
+APP        := /Applications/trmrdev.app
+# Where earlier versions installed it; removed so Spotlight lists one copy.
+OLD_APP    := $(HOME)/Applications/trmrdev.app
 # With Xcode, the app is the Swift one in spotlight/, which adds the App
 # Intents Spotlight lists after Tab; without, it is the AppleScript picker
 # alone. DEVELOPER_DIR points the build at Xcode without `xcode-select -s`,
@@ -273,6 +278,10 @@ $(APP): $(APP_SRC) $(SWIFT_SRC)
 	  rm -rf '$(APP)'; \
 	  osacompile -o '$(APP)' '$(SPOTLIGHT)/build/picker.applescript'; \
 	  echo 'make: built $(APP) as the AppleScript picker — install Xcode and xcodegen for Spotlight Tab actions'; \
+	fi
+	@if [ -d '$(OLD_APP)' ] && [ '$(OLD_APP)' != '$(APP)' ]; then \
+	  $(LSREGISTER) -u '$(OLD_APP)' >/dev/null 2>&1 || true; \
+	  rm -rf '$(OLD_APP)'; echo 'make: removed the old copy at $(OLD_APP)'; \
 	fi
 	@# Register it now, so Spotlight indexes the app and its intents without
 	@# waiting for its next pass.
