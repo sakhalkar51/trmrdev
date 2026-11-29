@@ -44,11 +44,11 @@ Or from anywhere: **Cmd-Space, type `trmrdev`**:
   and suspended ones first and labelled, over whatever is on screen — a
   full-screen app included. It is driven entirely from the keyboard: type to
   filter; ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to jump; Return to
-  choose; Esc to go back, clear the search, then close; ⌘W to close.
-  Choosing an open or suspended repo shows its actions: set up again,
-  suspend, kill. With the mouse, clicking a row only selects it; each row's
-  button (Set up, Actions, or the action's name) is what acts. Clicking into
-  another app closes it.
+  choose; Backspace to go back from the actions; ⌘Q or ⌘W to close, the
+  only keys that do (Esc does nothing). Choosing an open or suspended repo
+  shows its actions: set up again, suspend, kill. With the mouse, clicking a
+  row only selects it; each row's button (Set up, Actions, or the action's
+  name) is what acts. It stays open until closed.
 - **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Each opens
   the same panel narrowed to the repos it applies to. They only run for an
   app signed with a developer team: sign an Apple ID into Xcode (Settings >

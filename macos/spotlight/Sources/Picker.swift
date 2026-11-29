@@ -4,9 +4,9 @@
 //   ↑ ↓, Tab ⇧Tab   move; Page Up / Page Down jump
 //   Return          choose: a closed repo is set up; an open or suspended
 //                   one shows its actions (set up again, suspend, kill)
-//   Esc             back from the actions; on the repos, clear the search,
-//                   then close
-//   ⌘W ⌘Q ⌘.        close
+//   Backspace       back from the actions to the repos (on the repos it
+//                   edits the search, as anywhere)
+//   ⌘Q ⌘W           close — the only keys that do; Esc does nothing
 //
 // With the mouse, clicking a row only selects it; each row's button is what
 // acts, through the same choose() as Return.
@@ -173,19 +173,14 @@ final class PickerModel: ObservableObject {
         }
     }
 
-    /// Esc: back from the actions to the repos; on the repos, clear the
-    /// search first, then close.
-    func back() {
-        guard busy == nil else { return }
-        if case .actions = stage {
-            stage = .repos
-            selection = 0
-            failure = nil
-        } else if !query.isEmpty {
-            query = ""
-        } else {
-            onDone()
-        }
+    /// Backspace on the actions: back to the repos. True when it went back,
+    /// so on the repos the key is left to the search field.
+    func back() -> Bool {
+        guard busy == nil, case .actions = stage else { return false }
+        stage = .repos
+        selection = 0
+        failure = nil
+        return true
     }
 
     func close() {
@@ -248,7 +243,7 @@ struct PickerView: View {
     /// One place for every key, whichever view has focus.
     private func handle(_ press: KeyPress) -> KeyPress.Result {
         if press.modifiers.contains(.command) {
-            if ["w", "q", "."].contains(press.characters) { model.close(); return .handled }
+            if ["w", "q"].contains(press.characters) { model.close(); return .handled }
             return .ignored
         }
         switch press.key {
@@ -258,7 +253,10 @@ struct PickerView: View {
         case .pageUp: model.move(-6)
         case .pageDown: model.move(6)
         case .return: model.choose()
-        case .escape: model.back()
+        case .delete: return model.back() ? .handled : .ignored
+        // Esc is swallowed on purpose: closing is ⌘Q/⌘W only, and the field
+        // must not take it either.
+        case .escape: break
         default: return .ignored
         }
         return .handled
@@ -499,13 +497,6 @@ final class PickerController {
 
     /// The close button, ⌘W from the system, and our own close all end here.
     private lazy var closeDelegate = CloseDelegate { [weak self] in self?.close() }
-
-    /// Clicking into another app closes the panel, as Spotlight does —
-    /// unless an action is still running.
-    func appResigned() {
-        guard let model, model.busy == nil else { return }
-        close()
-    }
 
     func close() {
         panel?.orderOut(nil)
