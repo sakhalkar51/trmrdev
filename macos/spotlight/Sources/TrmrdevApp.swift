@@ -217,6 +217,14 @@ struct TrmrdevApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Notifier.setUp()
+        // The launcher fullscreens Rex and the companion apps through
+        // Accessibility, and macOS counts that as this app's doing. Without
+        // the permission it is refused silently; with a grant left over from
+        // an older build ("Failed to match existing code requirement") too.
+        // Ask now, with the system's own prompt, so it is never silent.
+        // The value of kAXTrustedCheckOptionPrompt, which Swift 6 will not
+        // read directly (a global var, so not concurrency-safe).
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
