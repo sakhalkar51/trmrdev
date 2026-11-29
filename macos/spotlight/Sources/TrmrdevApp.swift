@@ -212,5 +212,9 @@ struct TrmrdevApp: App {
 
 /// Closing the window leaves trmrdev running, as on any Mac app; ⌘Q quits.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Notifier.setUp()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

@@ -433,7 +433,8 @@ tell application "System Events"
     end repeat
     if (count of windows) is 0 then error "no accessibility window"
     if not (value of attribute "AXFullScreen" of window 1) then
-      set frontmost to true
+      -- No `set frontmost`: the attribute takes effect on a background
+      -- window too, and raising each app would put it in front of the work.
       set value of attribute "AXFullScreen" of window 1 to true
     end if
   end tell
@@ -463,7 +464,9 @@ def start_desktop_apps(repo: Path) -> "list[str]":
             print(f"trmrdev: {name} is not installed, skipping", file=sys.stderr)
             continue
         was_running = app_running(name)
-        argv = ["open", "-a", name]
+        # -g: launch in the background. The companions open beside the work,
+        # not over it; Rex is brought forward on its own at the end.
+        argv = ["open", "-g", "-a", name]
         if opens_repo:
             argv.append(str(repo))
         subprocess.run(argv, check=False)

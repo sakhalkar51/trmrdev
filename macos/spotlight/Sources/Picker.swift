@@ -36,7 +36,7 @@ enum WorkspaceAction: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What the status line says once the action is done.
+    /// What the notification says once the action is done.
     var done: String {
         switch self {
         case .setUp: "Set up"
@@ -96,9 +96,6 @@ final class PickerModel {
     /// loading state, and every other button waits.
     var running: (action: WorkspaceAction, repo: Repo.ID)?
     var busy: Bool { running != nil }
-    var failure: String?
-    /// The last action that finished, until the next one starts.
-    var status: String?
     /// Bumped when the repo list should take keyboard focus back: after an
     /// action, the actions list that had focus is gone, and nothing else
     /// would claim it.
@@ -166,8 +163,6 @@ final class PickerModel {
     func run(_ action: WorkspaceAction, on repo: Repo) {
         guard !busy else { return }
         running = (action, repo.id)
-        failure = nil
-        status = nil
         Task.detached {
             let result = Result { try Launcher.run([action.rawValue, "--repo", repo.id]) }
             await MainActor.run {
@@ -175,21 +170,22 @@ final class PickerModel {
                 switch result {
                 case .success: self.finished(action, on: repo)
                 case .failure(let error):
-                    self.failure = (error as? Launcher.Failure)?.message ?? "\(error)"
+                    Notifier.post("\(action.title) \(repo.id) failed",
+                                  (error as? Launcher.Failure)?.message ?? "\(error)")
                 }
             }
         }
     }
 
     /// The window stays: back to the whole list, refreshed, the repo just
-    /// acted on selected, and a line saying what happened.
+    /// acted on selected, and a notification saying what happened.
     func finished(_ action: WorkspaceAction, on repo: Repo) {
         scope = nil
         query = ""
         path = []
         selection = repo.id
         reload()
-        status = "\(action.done) \(repo.id)"
+        Notifier.post("\(action.done) \(repo.id)")
         focusRequest += 1
         // Suspend and kill can quit apps, and macOS then makes some other app
         // active, taking the keyboard with it. Set up means to leave you in
@@ -203,7 +199,6 @@ final class PickerModel {
             self.scope = scope
             path = []
             query = ""
-            status = nil
         }
         reload()
         openWindow?()
@@ -234,7 +229,6 @@ struct PickerView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) { StatusLine(model: model) }
         .frame(minWidth: 520, minHeight: 380)
         .onAppear {
             model.openWindow = { [openWindow] in openWindow(id: "main") }
@@ -363,26 +357,6 @@ struct RowButton: View {
         .focusable(false)
         .disabled(disabled)
         .accessibilityLabel(loading ? "\(title), running" : title)
-    }
-}
-
-/// What happened last, or what went wrong.
-struct StatusLine: View {
-    let model: PickerModel
-
-    var body: some View {
-        if let failure = model.failure {
-            Label(failure, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
-                .lineLimit(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal).padding(.vertical, 8)
-        } else if let status = model.status {
-            Label(status, systemImage: "checkmark.circle")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal).padding(.vertical, 8)
-        }
     }
 }
 

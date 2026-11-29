@@ -178,7 +178,9 @@ non-obvious comments exist because the naive version was wrong:
   closing it keeps the app running, as any Mac app does. An intent without
   a repo narrows that same window; one with a repo runs and the window
   shows what it did. After any action the list is refreshed, the repo just
-  acted on stays selected, and a confirmation line says what happened.
+  acted on stays selected, and a macOS notification (`Sources/Notifier.swift`)
+  says what happened, or what failed. Companion apps launch in the
+  background (`open -g`, and fullscreen without raising them).
 - **`make link`** refuses to overwrite a non-symlink; **`make install`** never
   touches an existing `~/.config/nvim`.
 - **`--kill` ends the repo's session and nothing else.** Every tab and pane
