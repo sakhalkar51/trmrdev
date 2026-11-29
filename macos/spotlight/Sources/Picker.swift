@@ -271,7 +271,7 @@ struct RepoList: View {
                     .disabled(model.busy != nil)
             }
             .imageScale(.large)
-            .padding(.vertical, 4)
+            .padding(12)   // the same on all four sides
             .listRowSeparator(.hidden)
             .tag(repo.id)
         }
@@ -322,7 +322,7 @@ struct ActionList: View {
                     .disabled(model.busy != nil)
             }
             .imageScale(.large)
-            .padding(.vertical, 4)
+            .padding(12)   // the same on all four sides
             .listRowSeparator(.hidden)
             .tag(action.id)
         }
