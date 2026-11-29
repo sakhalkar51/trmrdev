@@ -35,6 +35,13 @@ OLD_APP    := $(HOME)/Applications/trmrdev.app
 # which needs sudo.
 SPOTLIGHT  := $(HERE)/spotlight
 XCODE_DEV  := /Applications/Xcode.app/Contents/Developer
+# The team of the Apple Development certificate in the keychain, read at build
+# time rather than written here: the repo is shared, the team is personal.
+# App Intents only run for an app with a Team ID — linkd refuses an ad-hoc
+# signed one ("Unable to get teamId"), so its Tab actions list but never run.
+# A free Apple ID signed into Xcode gives one (Settings > Accounts > Manage
+# Certificates > Apple Development).
+SIGN_TEAM  := $(shell security find-certificate -c "Apple Development" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]*\).*/\1/p' | head -1)
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 SWIFT_SRC  := $(SPOTLIGHT)/project.yml $(wildcard $(SPOTLIGHT)/Sources/*.swift) \
               $(wildcard $(SPOTLIGHT)/trmrdev.icon/icon.json $(SPOTLIGHT)/trmrdev.icon/Assets/*)
@@ -265,9 +272,17 @@ $(APP): $(APP_SRC) $(SWIFT_SRC)
 	@set -e; \
 	if [ -d '$(XCODE_DEV)' ] && command -v xcodegen >/dev/null 2>&1; then \
 	  cd '$(SPOTLIGHT)' && xcodegen generate --quiet; \
-	  DEVELOPER_DIR='$(XCODE_DEV)' xcodebuild -quiet -project '$(SPOTLIGHT)/trmrdev.xcodeproj' \
-	    -scheme trmrdev -destination 'generic/platform=macOS' -configuration Release -derivedDataPath '$(SPOTLIGHT)/build/dd' \
-	    TRMRDEV_LAUNCHER='$(LAUNCHER)' build; \
+	  : make exports its own variables, and xcodebuild reads the environment as \
+	    build settings, so they are cleared for it -- with them set it fails 65. ; \
+	  if [ -n '$(SIGN_TEAM)' ]; then \
+	    sign="-allowProvisioningUpdates CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY=Apple\ Development DEVELOPMENT_TEAM=$(SIGN_TEAM)"; \
+	  else \
+	    sign=''; \
+	    echo 'make: no Apple Development certificate: signing ad hoc, so Spotlight Tab actions will list but not run (sign in to Xcode, see the Makefile)' >&2; \
+	  fi; \
+	  eval env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL DEVELOPER_DIR='$(XCODE_DEV)' xcodebuild -quiet -project "'$(SPOTLIGHT)/trmrdev.xcodeproj'" \
+	    -scheme trmrdev -destination "'generic/platform=macOS'" -configuration Release -derivedDataPath "'$(SPOTLIGHT)/build/dd'" \
+	    $$sign TRMRDEV_LAUNCHER="'$(LAUNCHER)'" build; \
 	  rm -rf '$(APP)'; \
 	  ditto '$(SPOTLIGHT)/build/dd/Build/Products/Release/trmrdev.app' '$(APP)'; \
 	  $(LSREGISTER) -u '$(SPOTLIGHT)/build/dd/Build/Products/Release/trmrdev.app' >/dev/null 2>&1 || true; \

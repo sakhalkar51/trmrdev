@@ -45,7 +45,11 @@ Or from anywhere: **Cmd-Space, type `trmrdev`**:
   Return to choose, Esc to go back or close. Choosing an open or suspended
   one shows its actions: set up again, suspend, kill.
 - **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Each opens
-  the same panel narrowed to the repos it applies to.
+  the same panel narrowed to the repos it applies to. They only run for an
+  app signed with a developer team: sign an Apple ID into Xcode (Settings >
+  Accounts, a free one will do), create an Apple Development certificate
+  under Manage Certificates, and `make app` signs with it. Without one the
+  actions are listed but do nothing.
 "Set up again" is the same idempotent setup as opening: it raises the
 workspace, puts back what is missing and resumes it if suspended. Without
 Xcode, the app is the older AppleScript picker, `trmrdev.applescript`: the

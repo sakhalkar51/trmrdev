@@ -155,6 +155,13 @@ non-obvious comments exist because the naive version was wrong:
   is newer than the app. The app is ad-hoc signed and macOS ties its
   Accessibility grant to that signature, so a rebuild on every install would
   silently revoke the grant.
+- **Signed with a team, or Tab does nothing.** linkd, which runs App
+  Intents, refuses an ad-hoc signed app ("Unable to get teamId"), so its
+  actions list but never run. `make app` reads the team from the keychain's
+  Apple Development certificate (`SIGN_TEAM`), never from the repo, and
+  falls back to ad hoc with a warning. It clears make's own variables for
+  xcodebuild, which reads the environment as build settings and fails with
+  65 when MAKEFLAGS carries command-line overrides.
 - **One picker at a time.** A normal open shows the full picker from the
   "open application" Apple event; an intent arriving as well narrows that
   same panel, or closes it when the intent already has its repo. The app is
