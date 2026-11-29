@@ -258,7 +258,11 @@ struct PickerView: View {
         .navigationSubtitle(model.subtitle)
         .toolbar {
             ToolbarItem {
-                Button(model.editing ? "Done" : "Edit") { model.toggleEditing() }
+                // Icon only; the name stays for VoiceOver and the tooltip.
+                Button(model.editing ? "Done" : "Edit",
+                       systemImage: model.editing ? "checkmark" : "pencil") { model.toggleEditing() }
+                    .labelStyle(.iconOnly)
+                    .help(model.editing ? "Done (⌘E)" : "Choose which repos to show (⌘E)")
                     .keyboardShortcut("e", modifiers: .command)
                     .disabled(model.busy)
             }
