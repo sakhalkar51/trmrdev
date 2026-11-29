@@ -254,19 +254,25 @@ struct RepoList: View {
 
     var body: some View {
         List(model.visibleRepos, selection: $model.selection) { repo in
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Label(repo.id, systemImage: "folder")
+                    .font(.title3)
                 Spacer()
                 // A symbol and a word, never colour alone.
                 if let state = repo.state {
                     Label(state, systemImage: state == "open" ? "play.circle.fill" : "pause.circle.fill")
+                        .font(.body)
                         .foregroundStyle(.secondary)
                 }
                 Button(model.buttonTitle(for: repo)) { model.choose(repo) }
                     .buttonStyle(.glass)
+                    .controlSize(.large)
                     .focusable(false)
                     .disabled(model.busy != nil)
             }
+            .imageScale(.large)
+            .padding(.vertical, 4)
+            .listRowSeparator(.hidden)
             .tag(repo.id)
         }
         .overlay {
@@ -299,11 +305,11 @@ struct ActionList: View {
 
     var body: some View {
         List(WorkspaceAction.offered(for: repo), selection: $model.actionSelection) { action in
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Label {
-                    VStack(alignment: .leading) {
-                        Text(action.title)
-                        Text(action.detail).font(.callout).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(action.title).font(.title3)
+                        Text(action.detail).font(.body).foregroundStyle(.secondary)
                     }
                 } icon: {
                     Image(systemName: action.symbol)
@@ -311,9 +317,13 @@ struct ActionList: View {
                 Spacer()
                 Button(action.title) { model.run(action, on: repo) }
                     .buttonStyle(.glass)
+                    .controlSize(.large)
                     .focusable(false)
                     .disabled(model.busy != nil)
             }
+            .imageScale(.large)
+            .padding(.vertical, 4)
+            .listRowSeparator(.hidden)
             .tag(action.id)
         }
         .navigationSubtitle("\(repo.id) is \(repo.state ?? "closed")")
