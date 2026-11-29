@@ -96,6 +96,10 @@ final class PickerModel {
     var failure: String?
     /// The last action that finished, until the next one starts.
     var status: String?
+    /// Bumped when the repo list should take keyboard focus back: after an
+    /// action, the actions list that had focus is gone, and nothing else
+    /// would claim it.
+    var focusRequest = 0
 
     /// Opens the window; set by the view, which has the environment's
     /// action. Valid after the window closes, so an intent can reopen it.
@@ -183,6 +187,11 @@ final class PickerModel {
         selection = repo.id
         reload()
         status = "\(action.done) \(repo.id)"
+        focusRequest += 1
+        // Suspend and kill can quit apps, and macOS then makes some other app
+        // active, taking the keyboard with it. Set up means to leave you in
+        // Rex, so only the other two take trmrdev back to the front.
+        if action != .setUp { NSApp.activate() }
     }
 
     /// Bring the window up, narrowed to an action when one is given.
@@ -278,6 +287,8 @@ struct RepoList: View {
         // Return in the search field chooses the selected row too.
         .onSubmit(of: .search) { model.chooseSelected() }
         .onAppear { focused = true }
+        .onChange(of: model.focusRequest) { focused = true }
+        .onChange(of: model.path) { if model.path.isEmpty { focused = true } }
     }
 }
 
