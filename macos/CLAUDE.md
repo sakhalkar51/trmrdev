@@ -180,10 +180,9 @@ non-obvious comments exist because the naive version was wrong:
   shows what it did. After any action the list is refreshed, the repo just
   acted on stays selected, and a macOS notification (`Sources/Notifier.swift`)
   says what happened, or what failed. Companion apps launch in the
-  background (`open -g`, and fullscreen without raising them); since an
-  app can still raise itself once loaded (Slack does), the launcher leaves
-  a detached watcher (`--guard-focus`, internal) that for 20 seconds puts
-  Rex back in front if one of the apps it just started comes forward.
+  background (`open -g`, and fullscreen without raising them). An app can
+  still raise itself once loaded — Slack does — and no launch flag stops
+  that.
 - **Edit mode chooses the app's repos.** ⌘E lists every folder; toggling
   one saves it in the app's own preferences (`Sources/HiddenRepos.swift`).
   Hidden repos leave the window and the Tab actions' repo choices; the

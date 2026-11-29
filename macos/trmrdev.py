@@ -447,44 +447,6 @@ NO_ACCESSIBILITY = (
 )
 
 
-# How long an app we just started may still grab the front. Slack brings
-# itself forward once it has loaded, seconds after `open -g` returned.
-FOCUS_GUARD_SECONDS = 20
-
-
-def guard_focus(launched: "list[str]") -> None:
-    """Keep the apps this run started from taking the front.
-
-    `open -g` launches them in the background, but an app can bring itself
-    forward later, when it has finished loading — Slack does, after the
-    launcher has moved on. So a detached watcher outlives this process: for
-    a while it checks which app is in front, and if one of these comes
-    forward it puts Rex back, once, and stops. An app that was already
-    running is not in the list and is never touched.
-    """
-    processes = [p for n, p, _ in DESKTOP_APPS if n in launched]
-    if not processes:
-        return
-    subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve()), "--guard-focus", ",".join(processes)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, env=clean_env(),
-    )
-
-
-def watch_focus(processes: "list[str]") -> None:
-    """The watcher guard_focus starts: see there."""
-    ask = 'tell application "System Events" to get name of first process whose frontmost is true'
-    deadline = time.monotonic() + FOCUS_GUARD_SECONDS
-    while time.monotonic() < deadline:
-        front = subprocess.run(["osascript", "-e", ask],
-                               capture_output=True, text=True).stdout.strip()
-        if front in processes:
-            subprocess.run(["open", "-a", str(REX_APP)], check=False, env=clean_env())
-            return
-        time.sleep(0.5)
-
-
 def start_desktop_apps(repo: Path) -> "list[str]":
     """Launch the companion apps; return the ones this run actually started.
 
@@ -892,11 +854,6 @@ def kill_session(session: str) -> bool:
 # --------------------------------------------------------------------- main
 
 def main() -> None:
-    # Internal: the focus watcher guard_focus starts. Not a user command.
-    if sys.argv[1:2] == ["--guard-focus"]:
-        watch_focus(sys.argv[2].split(",") if len(sys.argv) > 2 else [])
-        return
-
     upgrade, repo, action = parse_args(sys.argv[1:])
 
     if action == "suspend":
@@ -965,7 +922,6 @@ def main() -> None:
     # to the terminal, which is where the work starts, and onto this session.
     subprocess.run(["open", "-a", str(REX_APP)], check=False, env=clean_env())
     show_session(session)
-    guard_focus(launched)
 
 
 
