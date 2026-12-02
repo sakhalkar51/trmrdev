@@ -190,7 +190,7 @@ install:
 	  rm -rf '$(NVIM)/.git'; \
 	  echo 'make: applying the nvim overlay'; \
 	  cp '$(NVIM_OVERLAY)/lazyvim.json' '$(NVIM)/'; \
-	  cp -R '$(NVIM_OVERLAY)/lua' '$(NVIM_OVERLAY)/plugin' '$(NVIM)/'; \
+	  cp -R '$(NVIM_OVERLAY)/lua' '$(NVIM)/'; \
 	  echo 'make: installing nvim plugins'; \
 	  nvim --headless "+Lazy! sync" +qa >/dev/null 2>&1 || true; \
 	fi
