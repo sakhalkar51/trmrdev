@@ -35,8 +35,6 @@ formula node                     markdown-preview's build, and html/cssls
 # (Rex, the terminal the workspace is built in, has no Homebrew cask: it is
 # installed by hand, and `make check` probes /Applications/Rex.app for it.)
 cask claude-code                 the claude tab
-cask visual-studio-code          opened on the repo
-cask firefox@developer-edition   browser Space
 cask slack                       chat; installed, but trmrdev neither opens nor quits it
 cask font-jetbrains-mono-nerd-font  glyphs for powerlevel10k and eza --icons
 cask font-fira-code-nerd-font       glyphs for powerlevel10k and eza --icons

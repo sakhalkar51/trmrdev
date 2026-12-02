@@ -94,7 +94,7 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, str]":
     parser = argparse.ArgumentParser(
         prog="trmrdev",
         description="Launch a per-repo workspace in Rex: a claude tab, a "
-        "3-pane dev tab, an editor tab, plus VS Code and Firefox. "
+        "3-pane dev tab and an editor tab. "
         "Dependencies are the Makefile's job: make install, make check.",
         epilog="Running trmrdev twice for the same repo raises the existing "
         "workspace instead of building a second one.",
@@ -416,10 +416,9 @@ def repo_servers(repo: Path) -> "list[int]":
 # Slack is not here on purpose: it is not per repo, it raises itself once it
 # has loaded whatever the launch asked, and it is better left running all day
 # than started and quit with each workspace.
-DESKTOP_APPS = (
-    ("Visual Studio Code", "Code", True),
-    ("Firefox Developer Edition", "firefox", False),
-)
+# Empty: VS Code and Firefox Developer Edition were dropped. An entry looks like
+# ("Visual Studio Code", "Code", True).
+DESKTOP_APPS: "tuple[tuple[str, str, bool], ...]" = ()
 
 # macOS exposes native fullscreen only as an accessibility attribute, so this
 # needs Accessibility permission for whichever app runs trmrdev — Rex,
