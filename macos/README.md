@@ -74,6 +74,7 @@ it is the picker alone. Edit `trmrdev.applescript` (the picker) or
 |---|---|
 | `make install` | everything; one run is enough, and it verifies itself |
 | `make check` | what is present and what is missing; changes nothing |
+| `make skills` | symlink the Claude Code skills in `skills/` (`/eod-status`, `/build-todo`) into `~/.claude/skills` |
 | `make clean` | nothing to remove — there is no build output |
 | `trmrdev` | the quick help |
 | `trmrdev -nu` | pick a repo and open its workspace (`--no-upgrade`) |

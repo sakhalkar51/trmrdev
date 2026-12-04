@@ -47,6 +47,11 @@ SWIFT_SRC  := $(SPOTLIGHT)/project.yml $(wildcard $(SPOTLIGHT)/Sources/*.swift) 
               $(wildcard $(SPOTLIGHT)/trmrdev.icon/icon.json $(SPOTLIGHT)/trmrdev.icon/Assets/*)
 MANIFEST   := $(HERE)/manifest.txt
 NVIM_OVERLAY := $(HERE)/nvim
+# Claude Code skills shipped with the workspace. Each directory under skills/
+# is symlinked into ~/.claude/skills, so the repo copy is the one home and a
+# git pull updates the installed skill. An existing non-symlink is left alone.
+SKILLS_SRC := $(HERE)/skills
+SKILLS_DST := $(HOME)/.claude/skills
 # Rex is not in Homebrew: it is installed by hand, and its CLI ships inside
 # the app bundle. `make link` puts that CLI on PATH as `rex`.
 REX_APP    := /Applications/Rex.app
@@ -70,12 +75,12 @@ NVIM_REPO  := https://github.com/LazyVim/starter
 LOAD_BREW := for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$$b" ] && eval "$$($$b shellenv)" && break; done; true
 
 .DEFAULT_GOAL := help
-.PHONY: help install check clean eza zshrc link app
+.PHONY: help install check clean eza zshrc link app skills
 
 help:
 	@echo 'trmrdev — a per-repo workspace in Rex'
 	@echo
-	@echo '  make install    CLT, Homebrew, packages, eza + ~/.zshrc config, the commands'
+	@echo '  make install    CLT, Homebrew, packages, eza + ~/.zshrc config, the commands, the Claude skills'
 	@echo '  make check      what is present and what is missing (changes nothing)'
 	@echo '  make clean      nothing to remove (no venv: Rex is driven by its own CLI)'
 	@echo
@@ -127,6 +132,14 @@ check:
 	else \
 	  printf '  %s  %-9s %-30s %s\n' 'MISSING' config rex-cli "$$rexlink"; miss=$$((miss+1)); \
 	fi; \
+	for d in '$(SKILLS_SRC)'/*/; do \
+	  n=$$(basename "$$d"); dst='$(SKILLS_DST)'/$$n; \
+	  if [ "$$(readlink "$$dst" 2>/dev/null)" = '$(SKILLS_SRC)'/$$n ]; then \
+	    printf '  %s  %-9s %-30s %s\n' 'ok     ' skill "$$n" "$$dst"; \
+	  else \
+	    printf '  %s  %-9s %-30s %s\n' 'MISSING' skill "$$n" "$$dst: make skills"; miss=$$((miss+1)); \
+	  fi; \
+	done; \
 	if grep -qF '$(BEGIN_MARK)' '$(ZSHRC)' 2>/dev/null; then \
 	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config zshrc-block '$(ZSHRC)'; \
 	else \
@@ -195,7 +208,7 @@ install:
 	  nvim --headless "+Lazy! sync" +qa >/dev/null 2>&1 || true; \
 	fi
 	@[ -d '$(REX_APP)' ] || echo 'make: Rex is not installed and Homebrew has no cask for it. Install it from https://www.superlogical.com/rex, then re-run.'
-	@$(MAKE) --no-print-directory eza zshrc link app
+	@$(MAKE) --no-print-directory eza zshrc link skills app
 	@echo
 	@echo 'make: verifying...'
 	@$(MAKE) --no-print-directory check >/dev/null 2>&1 \
@@ -256,6 +269,19 @@ link:
 	else \
 	  ln -sf '$(REX_CLI)' "$$rexlink"; echo "make: linked $$rexlink"; \
 	fi
+
+skills:
+	@mkdir -p '$(SKILLS_DST)'
+	@for d in '$(SKILLS_SRC)'/*/; do \
+	  n=$$(basename "$$d"); src='$(SKILLS_SRC)'/$$n; dst='$(SKILLS_DST)'/$$n; \
+	  if [ "$$(readlink "$$dst" 2>/dev/null)" = "$$src" ]; then \
+	    :; \
+	  elif [ -e "$$dst" ] && [ ! -L "$$dst" ]; then \
+	    echo "make: $$dst exists and is not a symlink — leaving it alone" >&2; \
+	  else \
+	    ln -sfn "$$src" "$$dst"; echo "make: linked $$dst"; \
+	  fi; \
+	done
 
 # The Spotlight entry: the Swift app when Xcode is installed, else the
 # AppleScript picker alone. Rebuilt only when its sources change, not on every

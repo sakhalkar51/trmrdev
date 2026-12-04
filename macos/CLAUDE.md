@@ -11,6 +11,7 @@ make clean      # nothing to remove; kept so the verb exists
 make eza        # install the eza catppuccin theme (install calls it)
 make zshrc      # re-splice the ~/.zshrc block (install calls it)
 make link       # relink $(brew --prefix)/bin/trmrdev and bin/rex (install calls it)
+make skills     # symlink each skills/<name> into ~/.claude/skills (install calls it; never overwrites a non-symlink)
 make app        # build /Applications/trmrdev.app, the Spotlight entry (install calls it; Swift + App Intents with Xcode, AppleScript picker without)
 
 trmrdev -nu | --no-upgrade      # pick a repo with fzf, launch the workspace
@@ -55,7 +56,7 @@ The single most load-bearing decision, and the reason for two languages:
 
 ## Architecture
 
-Six artifacts, each with one job:
+Seven artifacts, each with one job:
 
 | File | Role |
 |---|---|
@@ -63,6 +64,7 @@ Six artifacts, each with one job:
 | `manifest.txt` | `<kind> <name> <why>` per line. Read by *both* `check` and `install` via the same `while read` loop — adding a dependency means one line here and nothing else. |
 | `zshrc-block.zsh` | The managed `~/.zshrc` block, spliced between markers. |
 | `trmrdev.py` | The Rex launcher. |
+| `skills/` | Claude Code skills (`eod-status`, `build-todo`), symlinked into `~/.claude/skills` by `make skills`. They hold no personal identifiers: author, email and Slack ID are read at run time from `git config`. `build-todo` needs racecar at `~/dev/racecar`. |
 | `trmrdev.applescript` | The fallback `/Applications/trmrdev.app`, built only without Xcode: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
 | `spotlight/` | The Swift `trmrdev.app`, a SwiftUI `App` with one `Window` scene, so the Dock icon, menus and window are the system's own. `Sources/Picker.swift` is that window in stock SwiftUI — a `List` with selection, `.searchable` in the toolbar, a `NavigationStack` for an open repo's actions, `.glass` buttons — keyboard driven, and it stays open after an action. The one AppKit hook disables the green button, which SwiftUI cannot do on a resizable window. `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill). Their `Repo` parameter is optional and they open the app: Spotlight runs a Tab action with no repo and no screen to ask on, so a required parameter is silently denied and nothing happens — given no repo, an action opens the picker narrowed to it instead. Repo states are a symbol and a word, never colour alone. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
 
