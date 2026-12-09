@@ -33,7 +33,7 @@ launcher finds its own windows again for raise/pack-up without trusting a
 state file — same idea as the macOS version's `TAB_TITLES`, different
 mechanism (Hyprland window titles vs. Ghostty tab titles).
 
-Panes live on **numbered** workspaces (`config.NUMBERED_WORKSPACE_POOL`, 1-6),
+Panes live on **numbered** workspaces (`config.NUMBERED_WORKSPACE_POOL`, 11-13 and 15-17 on the right screen; see Dual-monitor layout),
 not named ones. First attempt used named workspaces (`trmrdev:<repo>:<pane>`)
 so any number of repos could each get their own without colliding — but
 Omarchy's default SUPER+1-9/0 bindings switch to a specific numbered
@@ -43,8 +43,8 @@ the lowest free slot in the pool (reused if that pane already has a window
 open) and gives it back when packed up. This caps concurrent repos at
 `len(pool) // 3` (2, with the default pool of 6) — a real tradeoff, but the
 workspaces are actually usable, which the named-workspace version wasn't.
-Workspaces 7-10 are carved out for the shared apps below, not available to
-repo panes.
+Workspaces 1-4 and 14 are carved out for the shared apps below, not available
+to repo panes.
 
 Venv activation matches the macOS version's `plan()` exactly: `claude`,
 `dev/runserver`, and `dev/shell` source the venv first if one exists;
@@ -55,16 +55,15 @@ a plain prompt. `find_activate` checks `<repo>/venv` and `<repo>/.venv`
 first, then falls back to the same two names directly under `REPO_ROOT`
 (`~/Work/venv`) -- a venv doesn't have to live inside each repo.
 
-GitHub, Slack, and the local dev server (the "Django Dev" Omarchy web app)
-are **not** part of any repo's 3 workspaces — they're shared across every
-repo, pinned to fixed workspace IDs (8, 9, 10 respectively) so they're always
-in the same place, launched/focused (never duplicated) every time `open`
+GitHub, Slack, the local dev server (the "Django Dev" Omarchy web app), a
+Folio file explorer, btop and Zen are **not** part of any repo's 3
+workspaces — they're shared across every repo, pinned to fixed workspace IDs
+(left screen: Django Dev 1, Slack 2, GitHub 3, Folio and btop tiled on 4;
+right screen: Zen on 14, slot 4) so they're always in the same place, launched/focused (never duplicated) every time `open`
 runs. They never carry a `trmrdev:` title, so `pack`'s window-matching loop
 (which matches on that prefix) never touches them directly while another repo
 is still open — `pack` on one of two open repos only closes that repo's own
-windows. Workspace 7 held an Apple Music web app until it was dropped as a
-luxury; the remaining three kept their IDs rather than shifting down, so 7 is
-now simply empty.
+windows.
 
 Packing up the **last** open repo also closes the shared apps: `pack_repo`
 checks `open_repo_names()` against every repo *other* than the one being
@@ -84,19 +83,33 @@ nothing will be left open.
 
 ## Dual-monitor layout
 
-`~/.config/hypr/workspaces.lua` (Hyprland config, not part of this launcher)
-pins workspaces 1-3 to `HDMI-A-3` (positioned at `1920x0`, physically on the
-right) and 4-10 to `HDMI-A-2` (at `0x0`, on the left) via `hl.workspace_rule`.
-All four shared apps live on 7-10, so they land together on the left.
+Omarchy 4.5 gives each physical monitor its own block of ten workspace IDs,
+recorded by make/model/serial in `~/.local/state/omarchy/monitor-workspaces`.
+On this desk the left BenQ (`HDMI-A-2`) owns 1-10 and the right one
+(`HDMI-A-3`) owns 11-20. SUPER+N goes to slot N on the *focused* monitor:
+SUPER+1 is workspace 1 on the left and workspace 11 on the right.
 
-That 3/7 split does not line up with `NUMBERED_WORKSPACE_POOL`'s 1-6, so a
-repo's panes are not guaranteed to share a display: the first repo opened
-claims 1-3 and lands entirely on the right, while a second one claims 4-6 and
-lands entirely on the left. Aligning them would mean a 6/4 split in
-`workspaces.lua`, not a change here. On a single display, the rules for the
-disconnected monitor simply don't apply — nothing here needs to change when
-you unplug the second monitor, and this launcher has no monitor-awareness of
-its own.
+So the workspace number alone decides the screen:
+
+| What | Workspaces | Screen | Keys (with that screen focused) |
+|---|---|---|---|
+| Django Dev, Slack, GitHub (shared apps) | 1, 2, 3 | left | SUPER+1/2/3 |
+| Folio + btop (shared apps) | 4 | left | SUPER+4 |
+| Zen (shared app) | 14 | right | SUPER+4 |
+| Repo panes (`NUMBERED_WORKSPACE_POOL`) | 11-13, 15-17 | right | SUPER+1-3, SUPER+5-7 |
+
+Omarchy re-checks this on every config reload and monitor change. It moves any
+workspace that holds windows but sits on another screen back to the screen
+that owns its number. A Hyprland workspace rule that disagrees with the blocks
+is undone, which is how the old nwg-displays rules (1-7 on the right) broke
+after the update. `~/.config/hypr/workspaces.lua` and `workspaces.conf` now
+state the same mapping as the blocks (1-10 left, 11-20 right). The rules still
+matter: they decide which screen a new workspace is created on before
+Omarchy's next check. If you re-apply nwg-displays' Workspaces dialog, keep
+that mapping.
+
+If the state file is ever reset and the blocks swap, change the IDs in
+`config.py`; nothing else depends on them.
 
 The `dev` pane's internal layout (runserver top-left, shell bottom-left,
 gitui right at full height) needs its 3 windows created one at a time,

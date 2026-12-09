@@ -302,7 +302,7 @@ def open_shared_apps() -> None:
             else:
                 focus_address(existing["address"])
             continue
-        exec_cmd(desktop_exec(app["desktop_file"]))
+        exec_cmd(app["cmd"] if "cmd" in app else desktop_exec(app["desktop_file"]))
         address = poll_for_class(app["match_class"])
         if address:
             move_and_focus(address, app["workspace"])

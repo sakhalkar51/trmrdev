@@ -52,34 +52,62 @@ PANES = {
 # app-mode windows fork through setsid/uwsm-app, so a window-open rule can't
 # reliably target their workspace; the launcher instead launches, polls for
 # the class to appear, then explicitly moves it.
-SHARED_APPS_ORDER = ["github", "slack", "browser"]
+SHARED_APPS_ORDER = ["github", "slack", "browser", "files", "btop", "zen"]
 
 SHARED_APPS = {
     "github": {
-        "workspace": "8",
+        "workspace": "3",
         "match_class": "chrome-github.com__-Default",
         "desktop_file": "GitHub",
     },
     "slack": {
-        "workspace": "9",
+        "workspace": "2",
         "match_class": "chrome-app.slack.com__client_T029VAHB475-Default",
         "desktop_file": "Slack",
     },
     "browser": {
-        "workspace": "10",
+        "workspace": "1",
         "match_class": "chrome-localhost__-Default",
         "desktop_file": "Django Dev",
     },
+    # The three below have no web-app .desktop file in ~/.local/share, so they
+    # carry a `cmd` instead of `desktop_file`. files and btop share workspace 4
+    # on the left screen and tile there; zen goes to slot 4 on the right (14).
+    "files": {
+        "workspace": "4",
+        # Folio replaced Nautilus as Omarchy's file manager (folio.desktop is
+        # the inode/directory default). Class read off hyprctl clients -j.
+        "match_class": "folio",
+        "cmd": "folio",
+    },
+    "btop": {
+        "workspace": "4",
+        # Own app-id, not omarchy-launch-tui's default org.omarchy.btop: Omarchy
+        # floats that class (default/hypr/apps/system.lua), and this btop must
+        # tile beside Folio. org.omarchy.* still gets the terminal tag.
+        "match_class": "org.omarchy.trmrdev-btop",
+        "cmd": "omarchy-launch-tui --app-id=org.omarchy.trmrdev-btop btop",
+    },
+    "zen": {
+        "workspace": "14",
+        "match_class": "zen",
+        "cmd": "zen-browser",
+    },
 }
 
-# Numbered workspaces for repo panes -- SUPER+1-9/0 in Omarchy's default
-# bindings only ever switches to a specific numbered workspace ID, never a
-# named one, so a pane has to live on one of these to be reachable that way.
-# 8-10 are reserved for the shared apps above; a repo's panes claim whichever
-# of these are free and give them back when packed up. Nothing claims 7: it
-# held Apple Music until that was dropped, and the remaining shared apps kept
-# their IDs rather than shifting down, so SUPER+8/9/0 still land where they
-# always have. SUPER+7 just switches to an empty workspace.
-NUMBERED_WORKSPACE_POOL = list(range(1, 7))
+# Workspace IDs follow Omarchy 4.5's per-monitor blocks: each physical monitor
+# owns ten IDs, recorded in ~/.local/state/omarchy/monitor-workspaces. Here the
+# left BenQ (HDMI-A-2) owns 1-10 and the right one (HDMI-A-3) owns 11-20, and
+# SUPER+1-9/0 goes to that slot on the FOCUSED monitor -- SUPER+1 is
+# workspace 1 on the left screen and workspace 11 on the right.
+#
+# Shared apps (above) sit on the left's slots 1-4 and the right's slot 4
+# (14, Zen). Repo panes claim free slots on the right -- 11-13, then 15-17,
+# skipping Zen's 14 -- so SUPER+1-3 and SUPER+5-7 with the right screen
+# focused reach them. A pane must use a numbered ID, never a named workspace:
+# the SUPER bindings only switch to numbers. Omarchy moves any workspace
+# that isn't on its owner's screen back home on every reload or monitor
+# change, so these IDs decide the screen; a rule cannot override them.
+NUMBERED_WORKSPACE_POOL = [11, 12, 13, 15, 16, 17]
 
 TITLE_PREFIX = "trmrdev"
