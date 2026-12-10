@@ -6,3 +6,5 @@ pkg ghostty terminal windows for every pane
 pkg fzf repo/pack picker
 pkg gitui the dev pane's git client
 pkg neovim the editor pane
+pkg openssh every window of a remote workspace (open --host) is an ssh
+pkg tailscale the tailnet open --host reaches its host over (make install prints the sudo steps)

@@ -166,6 +166,37 @@ workspace to it. This makes `open` doubly useful on an already-open repo:
 since it's idempotent (existing windows are focused, not duplicated), running
 it again after you've switched away is how you get back.
 
+## Remote workspaces
+
+```sh
+trmrdev open --host maitreyas-mac-mini --repo eninesites
+trmrdev open --host maitreyas-mac-mini              # pick from the host's repos
+trmrdev open                                        # pick where first: local, a
+                                                    # known host, or type a new one
+trmrdev pack --host maitreyas-mac-mini --repo eninesites
+```
+
+Same windows and workspaces, but the repo is on another machine -- a Mac
+(`~/dev`) or a Linux box (`~/Work`) -- and every window is an `ssh -t` into
+it, running claude, runserver, gitui, the shell or nvim there in the repo's
+venv. The runserver window's ssh also forwards the dev port (`--port`,
+default 8000), so the "Django Dev" web app's localhost:8000 reaches the
+host's runserver; Ctrl-C there ends the server and the tunnel together.
+Windows are titled `trmrdev:<repo>@<host>:<pane>`, so a remote workspace
+never collides with a local checkout, and `pack` without `--repo` lists it.
+Packing closes its windows, which hangs up the ssh and ends the remote
+server with it.
+
+The command each window runs is built by `remote_command()`, identical to
+`../macos/trmrdev.py`'s; its `REMOTE_SCRIPT` must stay byte-identical there.
+
+Once per pair of machines: Tailscale up on both, same tailnet (`make
+install` installs it and prints the `sudo systemctl enable --now tailscaled`
+/ `sudo tailscale up --operator=$USER` steps); sshd on the host (Remote
+Login on a Mac, `systemctl enable --now sshd` on Linux); key login,
+`ssh-copy-id <host>` -- `open --host` refuses without it; and claude, gitui
+and nvim installed on the host.
+
 ## Menu
 
 Wired into the Omarchy Super+Space menu

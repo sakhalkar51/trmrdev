@@ -67,6 +67,11 @@ check:
 	else \
 	  printf '  %s  %-9s %-30s %s\n' 'MISSING' extra repo-root '$(REPO_ROOT) -- where repos are picked from'; ok=0; \
 	fi; \
+	if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
+	  printf '  %s  %-9s %-30s %s\n' 'ok     ' extra tailscale-up "$$(tailscale ip -4 2>/dev/null | head -1)"; \
+	else \
+	  printf '  %s  %-9s %-30s %s\n' 'note   ' extra tailscale-up 'not up; only open --host needs it (make install says how)'; \
+	fi; \
 	if [ "$$(readlink '$(LINK)' 2>/dev/null)" = '$(LAUNCHER)' ]; then \
 	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config trmrdev '$(LINK)'; \
 	else \
@@ -87,6 +92,15 @@ install:
 	  if [ "$$kind" = aur ]; then omarchy pkg aur add "$$name"; else omarchy pkg add "$$name"; fi; \
 	done < '$(MANIFEST)'
 	@mkdir -p '$(REPO_ROOT)'
+	@# Tailscale being up is a state, not a dependency -- only open --host
+	@# needs it -- and the service needs sudo and the login a browser, so
+	@# the steps are printed, not run. --operator lets this user run
+	@# tailscale switch/status without sudo.
+	@if command -v tailscale >/dev/null 2>&1 && ! tailscale status >/dev/null 2>&1; then \
+	  echo 'make: Tailscale is installed but not up (only open --host needs it):'; \
+	  echo '        sudo systemctl enable --now tailscaled'; \
+	  echo '        sudo tailscale up --operator=$$USER     # then open the login URL it prints'; \
+	fi
 	@$(MAKE) --no-print-directory link
 	@echo
 	@echo 'make: verifying...'
