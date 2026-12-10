@@ -66,7 +66,7 @@ Seven artifacts, each with one job:
 | `trmrdev.py` | The Rex launcher. |
 | `skills/` | Claude Code skills (`eod-status`, `build-todo`), symlinked into `~/.claude/skills` by `make skills`. They hold no personal identifiers: author, email and Slack ID are read at run time from `git config`. `build-todo` needs racecar at `~/dev/racecar`. |
 | `trmrdev.applescript` | The fallback `/Applications/trmrdev.app`, built only without Xcode: a native repo list marking the open ones (from `trmrdev --list-open`); an open one offers set up again, suspend or kill; a suspended one offers set up again or kill. Set up again is plain idempotent setup (`--no-upgrade`), never a teardown. Every step is a `choose from list`, so it is keyboard only. Compiled by `make app` with the launcher's path substituted. |
-| `spotlight/` | The Swift `trmrdev.app`, a SwiftUI `App` with one `Window` scene, so the Dock icon, menus and window are the system's own. `Sources/Picker.swift` is that window in stock SwiftUI — a `List` with selection, `.searchable` in the toolbar, a `NavigationStack` for an open repo's actions, `.glass` buttons — keyboard driven, and it stays open after an action. The one AppKit hook disables the green button, which SwiftUI cannot do on a resizable window. `Sources/TrmrdevApp.swift` declares the App Intents Spotlight lists after Tab (Set Up, Suspend, Kill). Their `Repo` parameter is optional and they open the app: Spotlight runs a Tab action with no repo and no screen to ask on, so a required parameter is silently denied and nothing happens — given no repo, an action opens the picker narrowed to it instead. Repo states are a symbol and a word, never colour alone. `project.yml` is the XcodeGen spec; `make app` generates the project and builds with `DEVELOPER_DIR` pointed at Xcode, so no `xcode-select -s` is needed. Without Xcode or xcodegen, `make app` builds the AppleScript picker alone. |
+| `spotlight/` | The Swift `trmrdev.app`, a SwiftUI `App` with one `Window` scene, so the Dock icon, menus and window are the system's own. `Sources/Picker.swift` is that window in stock SwiftUI — a `List` with selection, `.searchable` in the toolbar, a `NavigationStack` of Where? (This Mac, known hosts, Add Host…) → a place's repos → an open repo's actions, `.glass` buttons — keyboard driven, and it stays open after an action. It learns hosts and a host's repos from the launcher (`--list-hosts`, `--list-repos --host`, run off the main thread), never by sshing itself; a `Repo` is `name` here or `name@host` there, which is also how `--list-open` names it. Spotlight's Tab offers one intent, `WorkspaceIntent`, with three optional fields filled in order — host (`HostEntity`: this Mac by `--this-host`, the known hosts, or a typed name), repo (`RepoQuery` follows the host field via `@IntentParameterDependency`), action (`WorkspaceVerb`). A host's repos come from the list `--list-repos` saved (`--cached`), refreshed behind, so Spotlight waits on ssh only for a host never fetched. With a field empty it opens the window at the furthest step known. The one AppKit hook disables the green button, which SwiftUI cannot do on a resizable window. `Sources/TrmrdevApp.swift` declares that intent and its entities. Every field is optional because Spotlight silently denies an action whose required field is empty, with no screen to ask on. |
 
 There is no venv: the `rex` CLI needs no third-party module, which is why
 `make clean` has nothing to remove.
@@ -219,7 +219,7 @@ non-obvious comments exist because the naive version was wrong:
   loaded whatever the launch asks, and it is not per repo.
 - **Edit mode chooses the app's repos.** ⌘E lists every folder; toggling
   one saves it in the app's own preferences (`Sources/HiddenRepos.swift`).
-  Hidden repos leave the window and the Tab actions' repo choices; the
+  Hidden repos leave the window and Spotlight's repo suggestions; the
   launcher and its fzf picker are unaffected.
 - **`make link`** refuses to overwrite a non-symlink; **`make install`** never
   touches an existing `~/.config/nvim`.
@@ -252,6 +252,12 @@ the block inside `~/.zshrc` — the next install overwrites it.
   nested `claude` does not inherit `CLAUDE_CODE_CHILD_SESSION` and silently lose
   transcript saving; `glow -s auto` resolves to no-color in a pipe, so previews
   need `-s dark` while `execute()` bindings do not.
+- **Build the app only with `make app`.** Any other build of it (an
+  `xcodebuild` into another folder to check that it compiles) registers a
+  second `local.trmrdev.app` with LaunchServices, and it stays registered
+  after the folder is deleted; Spotlight then dropped the Workspace action
+  entirely. If one slipped through: `lsregister -dump | grep trmrdev.app`,
+  then `lsregister -u` each path that is not `/Applications/trmrdev.app`.
 - **`DESKTOP_APPS` process names are not derivable** from app names (Firefox
   Developer Edition reports as `firefox`, VS Code as `Code`).
 - **These setup steps cannot be scripted** and the workspace is degraded without

@@ -328,7 +328,7 @@ $(APP): $(APP_SRC) $(SWIFT_SRC)
 	  ditto '$(SPOTLIGHT)/build/dd/Build/Products/Release/trmrdev.app' '$(APP)'; \
 	  $(LSREGISTER) -u '$(SPOTLIGHT)/build/dd/Build/Products/Release/trmrdev.app' >/dev/null 2>&1 || true; \
 	  rm -rf '$(SPOTLIGHT)/build/dd/Build/Products'; \
-	  echo 'make: built $(APP) — Cmd-Space, trmrdev: Return for the picker, Tab for Set Up / Suspend / Kill'; \
+	  echo 'make: built $(APP) — Cmd-Space, trmrdev: Return for the picker, Tab for Workspace (host, repo, action)'; \
 	else \
 	  rm -rf '$(APP)'; \
 	  osacompile -o '$(APP)' '$(SPOTLIGHT)/build/picker.applescript'; \

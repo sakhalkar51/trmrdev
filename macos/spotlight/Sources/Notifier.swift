@@ -14,12 +14,26 @@ enum Notifier {
     }
 
     static func post(_ title: String, _ body: String = "") {
+        UNUserNotificationCenter.current().add(request(title, body))
+    }
+
+    /// post(), awaited to the end: for Spotlight's Workspace action, which
+    /// runs with the app in the background and is suspended the moment
+    /// perform() returns — a fire-and-forget add never reached the system,
+    /// so set up, suspend and kill from Spotlight said nothing. Asks for
+    /// permission first too: an app launched only by Spotlight has never
+    /// run setUp().
+    static func deliver(_ title: String, _ body: String = "") async {
+        let center = UNUserNotificationCenter.current()
+        _ = try? await center.requestAuthorization(options: [.alert, .sound])
+        try? await center.add(request(title, body))
+    }
+
+    private static func request(_ title: String, _ body: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        let request = UNNotificationRequest(identifier: UUID().uuidString,
-                                            content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        return UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
     }
 
     /// Without this, macOS drops a notification posted by the app in front.

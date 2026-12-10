@@ -41,8 +41,12 @@ trmrdev -nu       # pick a repo with fzf and launch
 Or use the **trmrdev app**: from the Dock, or **Cmd-Space, type `trmrdev`**.
 
 - **Return** (or a click in the Dock) opens its window, a stock macOS
-  window on glass, listing every repo, open and suspended ones first and labelled,
-  with a search field in its toolbar. It is driven entirely from the
+  window on glass. It starts on **Where?**, as `trmrdev -nu` does: This Mac,
+  each known host (used before, or online on the tailnet, with how many
+  workspaces are open there), and **Add Host…** to type a new one. Choosing
+  one lists its repos — a host's are fetched over ssh in the background, and
+  a host it cannot reach says why, with Try Again — open and suspended ones
+  first and labelled, with a search field in its toolbar. It is driven entirely from the
   keyboard: ↑ ↓ or Tab ⇧Tab to move, Page Up / Page Down to jump, type a
   name to jump to it; Return to choose; Backspace (or ⌘[) to
   go back from the actions. Choosing an
@@ -53,9 +57,14 @@ Or use the **trmrdev app**: from the Dock, or **Cmd-Space, type `trmrdev`**.
   (⌘E) lists every folder in `~/dev` to choose which ones the app shows:
   Return, Space or a row's button toggles one; ⌘E or Done finishes. ⌘W closes the window
   and ⌘Q quits, from the menu bar like any app; Esc does nothing.
-- **Tab** lists its actions — **Set Up**, **Suspend**, **Kill**. Without a
-  repo, one opens the window narrowed to the repos it applies to; with one,
-  it runs and the window shows the result. They only run for an
+- **Tab** offers **Workspace**, whose three fields fill in order, Tab
+  between them, each with suggestions: the **host** (this Mac by its own
+  host name, each known host, or a new name typed in), a **repo** on it,
+  and the **action** — Set up, Suspend or Kill. Return runs it in the
+  background and a notification says what happened; with a field left
+  empty, the window opens at the furthest step known. A host's repos are
+  suggested from the list saved the last time it was fetched, refreshed
+  behind; a host never fetched makes Spotlight wait on ssh once. Actions only run for an
   app signed with a developer team: sign an Apple ID into Xcode (Settings >
   Accounts, a free one will do), create an Apple Development certificate
   under Manage Certificates, and `make app` signs with it. Without one the
