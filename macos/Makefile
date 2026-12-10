@@ -126,6 +126,13 @@ check:
 	  printf '  %s  %-9s %-30s %s\n' 'MISSING' app rex 'install by hand: https://www.superlogical.com/rex'; \
 	  miss=$$((miss+1)); \
 	fi; \
+	: Tailscale being up is a state, not a dependency: only trmrdev --host \
+	  needs it, and logging in takes a browser, so it is noted, never MISSING. ; \
+	if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
+	  printf '  %s  %-9s %-30s %s\n' 'ok     ' extra tailscale-up "$$(tailscale ip -4 2>/dev/null | head -1)"; \
+	else \
+	  printf '  %s  %-9s %-30s %s\n' 'note   ' extra tailscale-up 'not up; only trmrdev --host needs it (make install says how)'; \
+	fi; \
 	rexlink="$$(brew --prefix 2>/dev/null || echo /usr/local)/bin/rex"; \
 	if [ "$$(readlink "$$rexlink" 2>/dev/null)" = '$(REX_CLI)' ] || { [ -e "$$rexlink" ] && [ ! -L "$$rexlink" ]; }; then \
 	  printf '  %s  %-9s %-30s %s\n' 'ok     ' config rex-cli "$$rexlink"; \
@@ -208,6 +215,14 @@ install:
 	  nvim --headless "+Lazy! sync" +qa >/dev/null 2>&1 || true; \
 	fi
 	@[ -d '$(REX_APP)' ] || echo 'make: Rex is not installed and Homebrew has no cask for it. Install it from https://www.superlogical.com/rex, then re-run.'
+	@# Not run from here: the service needs sudo and the login a browser.
+	@# --operator lets this user run tailscale switch/status without sudo.
+	@$(LOAD_BREW); \
+	if command -v tailscale >/dev/null 2>&1 && ! tailscale status >/dev/null 2>&1; then \
+	  echo 'make: Tailscale is installed but not up (only trmrdev --host needs it). In a terminal:'; \
+	  echo '        sudo brew services start tailscale'; \
+	  echo '        sudo tailscale up --operator=$$USER     # then open the login URL it prints'; \
+	fi
 	@$(MAKE) --no-print-directory eza zshrc link skills app
 	@echo
 	@echo 'make: verifying...'

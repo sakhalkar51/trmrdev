@@ -5,6 +5,7 @@
     trmrdev --no-upgrade      pick a repo with fzf and launch
     trmrdev --repo zeus       skip the picker
     trmrdev --upgrade         brew upgrade first
+    trmrdev --host mini       the same workspace for a repo on another machine
 
 Installing and checking dependencies is not this file's job — that lives in
 the Makefile beside it: `make install`, `make check`.
@@ -26,6 +27,10 @@ window, or quit Rex, and the workspace is still there for the next
 `trmrdev --repo X` to re-attach to. --suspend stops its servers and apps
 but keeps it; only --kill ends it.
 
+With --host, the repo lives on another machine (macOS or Linux) and every
+pane is an ssh into it; the server pane's ssh also forwards the dev port, so
+http://localhost:8000 here is runserver there. See the remote section below.
+
 Rex is driven through its own `rex` CLI, so there is no third-party module to
 install — hence no venv.
 
@@ -41,12 +46,15 @@ import argparse
 import json
 import os
 import pwd
+import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 DEV_ROOT = Path.home() / "dev"
@@ -62,13 +70,16 @@ def die(msg: str, code: int = 1) -> "None":
 
 QUICK_HELP = """trmrdev — a per-repo workspace in Rex
 
-  trmrdev -nu                       pick a repo with fzf, then launch
+  trmrdev -nu                       pick where (this machine, a known host,
+                                    or type a new one), then a repo
   trmrdev -nu --repo zeus           skip the picker
   trmrdev -u                        brew upgrade first, then launch
   trmrdev -s --repo zeus            suspend it: servers and apps stop, the
                                     Rex session stays for the next open
   trmrdev -k --repo zeus            kill it: the Rex session ends too
   trmrdev -s | -k                   pick from what is open
+  trmrdev -nu --host mini           a workspace for a repo on mini, over
+                                    ssh; localhost:8000 here is its server
   trmrdev --help                    every launch option
 
 The long forms all still work: -nu is --no-upgrade, -u is --upgrade,
@@ -85,7 +96,7 @@ same repo raises that workspace rather than building a second one, and
 resumes it if it was suspended."""
 
 
-def parse_args(argv: list[str]) -> "tuple[bool, Path | None, str]":
+def parse_args(argv: list[str]) -> "tuple[bool, Target | None, str, str, int]":
     # Bare `trmrdev` says what it can do rather than launching something.
     if not argv:
         print(QUICK_HELP)
@@ -143,6 +154,27 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, str]":
     parser.set_defaults(action="open")
 
     parser.add_argument(
+        "--host",
+        metavar="HOST",
+        help="open the workspace for a repo on HOST (anything ssh accepts: a "
+        "Tailscale name, user@host, an ~/.ssh/config alias). Every pane runs "
+        "there over ssh, the repo is found in ~/dev or ~/Work on HOST, and the "
+        "server pane forwards --port, so http://localhost:PORT here is "
+        "runserver there. Needs key login: ssh-copy-id HOST.",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"with --host, the dev port runserver binds on HOST and the "
+        f"tunnel forwards here (default {DEFAULT_PORT})",
+    )
+
+    # What a remote workspace's pane runs (remote_command): exec that pane's
+    # ssh. Internal, so hidden from --help.
+    parser.add_argument("--pane", choices=REMOTE_ROLES, help=argparse.SUPPRESS)
+
+    parser.add_argument(
         "--list-open",
         dest="list_open",
         action="store_true",
@@ -160,16 +192,29 @@ def parse_args(argv: list[str]) -> "tuple[bool, Path | None, str]":
             print(f"{repo.name}\t{'suspended' if suspended else 'open'}")
         sys.exit(0)
 
-    repo = None
-    if args.repo:
+    if args.host and not HOST_RE.fullmatch(args.host):
+        die(f"not a host ssh can be given bare: {args.host!r}")
+    if not 0 < args.port < 65536:
+        die(f"not a port: {args.port}")
+
+    target = None
+    if args.repo and args.host:
+        if not NAME_RE.fullmatch(args.repo):
+            die(f"with --host, --repo is a folder name in ~/dev or ~/Work on "
+                f"{args.host}, not a path: {args.repo!r}")
+        target = Target.remote(args.host, args.repo, args.port)
+        if args.pane:
+            exec_pane(target, args.pane)
+    elif args.repo:
         repo = Path(args.repo).expanduser()
         if not repo.is_absolute():
             repo = DEV_ROOT / repo
         repo = repo.resolve()
         if not repo.is_dir():
             die(f"not a directory: {repo}")
+        target = Target.local(repo)
 
-    return args.upgrade, repo, args.action
+    return args.upgrade, target, args.action, args.host or "", args.port
 
 
 def has_tty() -> bool:
@@ -332,6 +377,290 @@ def plan(repo: Path) -> "dict[str, list[Pane]]":
         # extra; stock LazyVim 14+ ships the snacks explorer instead and this
         # command would fail.
         "editor": [Pane("editor", repo, run="nvim +Neotree")],
+    }
+
+
+# ------------------------------------------------------------------ remote
+
+# A remote workspace is the same three tabs, but every pane is an ssh into
+# another machine — macOS or Linux — where the repo, its venv, claude, gitui
+# and nvim all live. Only the terminals are here.
+#
+# The server pane's ssh also carries the tunnel (-L PORT:127.0.0.1:PORT), so
+# http://localhost:PORT here reaches runserver there, and the two share one
+# lifetime: Ctrl-C ends runserver, which ends that ssh and the forward with
+# it; retyping the line (as resume() does) brings both back. A tunnel in a
+# pane of its own would outlive the server it points at, and need its own
+# place in the layout. The omarchy port builds the same command; keep the
+# two REMOTE_SCRIPTs identical.
+
+DEFAULT_PORT = 8000
+# Bare words only: both are spliced into a command line two shells deep.
+HOST_RE = re.compile(r"[A-Za-z0-9._@-]+")
+NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+
+# What each remote pane runs on the server: sh -c REMOTE_SCRIPT trmrdev NAME
+# ROLE PORT. POSIX sh on purpose, because the server's login shell is
+# whatever its owner chose — bash on Linux, zsh or fish on a Mac — and ssh
+# hands the command line to that shell first. That is also why it is one line
+# with no single quote and no backslash: every one of those shells reads a
+# single-quoted string with neither in it the same way (fish treats \ and '
+# as escapes even inside single quotes), and the client types it into a
+# shell where a newline would submit half of it.
+#
+# It finds the repo under ~/dev (the macOS layout) or ~/Work (omarchy), the
+# venv in it or beside it, and puts Homebrew and ~/.local/bin on PATH, which
+# a non-interactive ssh session does not get from a Mac. runserver binds
+# 127.0.0.1 only — the tunnel is the way in, not the network — and when it
+# ends the ssh ends; every other role drops to a login shell on the server.
+REMOTE_SCRIPT = (
+    'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; '
+    'r=; for d in "$HOME/dev" "$HOME/Work"; do '
+    'if [ -d "$d/$1" ]; then r="$d/$1"; break; fi; done; '
+    'if [ -z "$r" ]; then echo "trmrdev: no $1 in ~/dev or ~/Work on $(hostname)"; '
+    'exec "${SHELL:-/bin/sh}" -l; fi; '
+    'cd "$r" || exit 1; '
+    'for v in .venv venv ../.venv ../venv; do '
+    'if [ -f "$v/bin/activate" ]; then . "$v/bin/activate"; break; fi; done; '
+    'case "$2" in '
+    'server) m=; for f in manage.py */manage.py; do '
+    'if [ -f "$f" ]; then m="$f"; break; fi; done; '
+    'if [ -n "$m" ]; then cd "$(dirname "$m")" && python3 manage.py runserver "127.0.0.1:$3"; exit; fi; '
+    'echo "trmrdev: no manage.py in $r; port $3 is forwarded for whatever you start";; '
+    'claude) claude;; gitui) gitui;; editor) nvim +Neotree;; '
+    'esac; '
+    'exec "${SHELL:-/bin/sh}" -l'
+)
+assert "'" not in REMOTE_SCRIPT and "\\" not in REMOTE_SCRIPT and "\n" not in REMOTE_SCRIPT
+
+# The repos a host offers, for the picker: folder names under ~/dev and ~/Work.
+REMOTE_LIST = (
+    'for d in "$HOME/dev" "$HOME/Work"; do for p in "$d"/*/; do '
+    'if [ -d "$p" ]; then basename "$p"; fi; done; done'
+)
+assert "'" not in REMOTE_LIST and "\\" not in REMOTE_LIST
+
+# Keepalives so a dropped network ends the ssh within ~90s instead of
+# leaving a pane frozen on a dead connection.
+SSH_OPTS = ("-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3")
+
+
+@dataclass(frozen=True)
+class Target:
+    """What a workspace is for: a repo here, or a repo by name on a host.
+
+    `key` names it in the state file (the repo path, or host:name) and
+    `label` names its Rex session (the repo name, or name@host, so a remote
+    workspace never collides with a local checkout of the same repo).
+    """
+    key: str
+    label: str
+    repo: "Path | None" = None
+    host: str = ""
+    port: int = DEFAULT_PORT
+
+    @classmethod
+    def local(cls, repo: Path) -> "Target":
+        return cls(key=str(repo), label=repo.name, repo=repo)
+
+    @classmethod
+    def remote(cls, host: str, name: str, port: int = DEFAULT_PORT) -> "Target":
+        return cls(key=f"{host}:{name}", label=f"{name}@{host}", host=host, port=port)
+
+    @classmethod
+    def from_key(cls, key: str, entry: dict) -> "Target":
+        """Rebuild a target from its state-file key: paths are absolute, so
+        anything else is host:name."""
+        if key.startswith("/"):
+            return cls.local(Path(key))
+        host, _, name = key.partition(":")
+        return cls.remote(host, name, entry.get("port", DEFAULT_PORT))
+
+    @property
+    def name(self) -> str:
+        return self.label.split("@", 1)[0] if self.host else self.label
+
+
+REMOTE_ROLES = ("claude", "server", "gitui", "shell", "editor")
+
+
+def remote_argv(target: Target, role: str) -> "list[str]":
+    """The ssh that runs one pane's role on the target host, as argv."""
+    argv = ["ssh", "-t", *SSH_OPTS]
+    if role == "server":
+        # ExitOnForwardFailure: if the port is taken here, say so and stop,
+        # rather than run a server nothing can reach.
+        argv += ["-o", "ExitOnForwardFailure=yes",
+                 "-L", f"{target.port}:127.0.0.1:{target.port}"]
+    remote = (f"sh -c {shlex.quote(REMOTE_SCRIPT)} trmrdev "
+              f"{target.name} {role} {target.port}")
+    return [*argv, target.host, remote]
+
+
+def remote_command(target: Target, role: str) -> str:
+    """The line typed into a remote pane: this launcher again, with --pane,
+    which execs remote_argv() — not the ssh line itself.
+
+    The ssh line is over 1000 bytes, and a pane's line is typed before its
+    shell reads it, into the terminal's canonical-mode buffer, which macOS
+    caps at 1024 bytes (MAX_CANON): the rest is dropped, and the shell is
+    left in an open quote. The server pane's line, the longest, was cut at
+    `exec "${SHELL:-/bin` the first time this ran. Exec'ing from here also
+    keeps the local shell, fish or not, from ever parsing the script.
+    """
+    return shlex.join([str(Path(__file__).resolve()), "--pane", role,
+                       "--host", target.host, "--repo", target.name,
+                       "--port", str(target.port)])
+
+
+def exec_pane(target: Target, role: str) -> "None":
+    """Become the pane's ssh. clean_env, as for every process trmrdev
+    starts: the remote claude must not inherit this machine's CLAUDE*."""
+    argv = remote_argv(target, role)
+    os.execvpe(argv[0], argv, clean_env())
+
+
+def ssh_check(host: str) -> None:
+    """Fail now, with the fix, rather than in five panes at once.
+
+    BatchMode refuses to prompt: every pane opens its own ssh at the same
+    moment, and five simultaneous password prompts are not a workspace.
+    """
+    done = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, "true"],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL,
+    )
+    if done.returncode != 0:
+        die(f"cannot ssh to {host} without a password "
+            f"({done.stderr.strip() or 'no reason given'}).\n"
+            f"  Is it up? tailscale status\n"
+            f"  Key login, once: ssh-copy-id {host}\n"
+            f"  On the host: Remote Login on (macOS), or "
+            f"systemctl enable --now sshd (Linux)")
+    remember_host(host)
+
+
+# Hosts that have passed ssh_check, offered first by pick_host(). Machine
+# state beside the state file, for the same reason it lives there.
+HOSTS_FILE = Path.home() / ".local/state/trmrdev/hosts.json"
+
+
+def load_hosts() -> "list[str]":
+    try:
+        hosts = json.loads(HOSTS_FILE.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+    return [h for h in hosts if isinstance(h, str) and HOST_RE.fullmatch(h)]
+
+
+def remember_host(host: str) -> None:
+    hosts = load_hosts()
+    if host in hosts:
+        return
+    HOSTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    HOSTS_FILE.write_text(json.dumps(sorted([*hosts, host]), indent=1))
+
+
+def tailnet_peers() -> "list[str]":
+    """The online peers of the tailnet this machine is on, by MagicDNS name
+    (the first label of DNSName — what ssh resolves), never this machine.
+    Empty when tailscale is missing or down: the picker still works."""
+    try:
+        done = subprocess.run(["tailscale", "status", "--json"],
+                              capture_output=True, text=True, timeout=5)
+        status = json.loads(done.stdout) if done.returncode == 0 else {}
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return []
+    names = []
+    for peer in (status.get("Peer") or {}).values():
+        name = (peer.get("DNSName") or "").split(".", 1)[0]
+        if peer.get("Online") and HOST_RE.fullmatch(name):
+            names.append(name)
+    return sorted(names)
+
+
+LOCAL_CHOICE = "local"
+
+
+def pick_host() -> str:
+    """Where to open: "" for this machine, else a host.
+
+    Offers this machine, the hosts used before (and any with an open
+    workspace), and the tailnet's online peers. A name typed that matches
+    none of them is taken as a new host: --print-query hands back the query,
+    and fzf exits 1 when Enter is pressed on no match.
+    """
+    used = set(load_hosts())
+    used |= {Target.from_key(k, v).host for k, v in load_state().items()
+             if not k.startswith("/")}
+    online = set(tailnet_peers())
+    rows = [f"{LOCAL_CHOICE}\tthis machine"]
+    for host in sorted(used | online):
+        notes = [n for n, yes in (("used before", host in used),
+                                  ("online on the tailnet", host in online)) if yes]
+        rows.append(f"{host}\t{', '.join(notes)}")
+    picked = subprocess.run(
+        ["fzf", "--prompt=trmrdev where > ", "--print-query",
+         "--delimiter=\t", "--header=Enter to choose, or type a new host and Enter"],
+        input="\n".join(rows), capture_output=True, text=True,
+    )
+    lines = picked.stdout.splitlines()
+    if picked.returncode == 0 and len(lines) > 1:
+        choice = lines[1].split("\t", 1)[0]
+    elif picked.returncode == 1 and lines and lines[0].strip():
+        choice = lines[0].strip()
+    else:
+        sys.exit(0)  # cancelled
+    if choice == LOCAL_CHOICE:
+        return ""
+    if not HOST_RE.fullmatch(choice):
+        die(f"not a host ssh can be given bare: {choice!r}")
+    return choice
+
+
+def port_free(port: int) -> bool:
+    """True if nothing here listens on localhost:port yet."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def pick_remote_repo(host: str, port: int) -> Target:
+    listed = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", host, f"sh -c {shlex.quote(REMOTE_LIST)}"],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL,
+    )
+    names = sorted({n for n in listed.stdout.split() if NAME_RE.fullmatch(n)})
+    if not names:
+        die(f"no repos in ~/dev or ~/Work on {host} — name one with --repo")
+    if not has_tty() or not shutil.which("fzf"):
+        die(f"name the repo with --repo. On {host}:\n  " + "\n  ".join(names))
+    picked = subprocess.run(
+        ["fzf", f"--prompt=trmrdev {host} > "],
+        input="\n".join(names), capture_output=True, text=True,
+    )
+    chosen = picked.stdout.strip().splitlines()
+    if picked.returncode != 0 or not chosen:
+        sys.exit(0)  # cancelled
+    return Target.remote(host, chosen[0], port)
+
+
+def plan_remote(target: Target) -> "dict[str, list[Pane]]":
+    """plan()'s shape for a remote repo: same tabs, same panes, same labels,
+    so build(), repair() and resume() need not know the difference. The
+    terminals start in ~ here; where they land on the host is the script's."""
+    home = Path.home()
+    return {
+        "claude": [Pane("claude", home, run=remote_command(target, "claude"))],
+        "dev": [
+            Pane("server", home, run=remote_command(target, "server")),
+            Pane("gitui", home, run=remote_command(target, "gitui")),
+            Pane("shell", home, run=remote_command(target, "shell")),
+        ],
+        "editor": [Pane("editor", home, run=remote_command(target, "editor"))],
     }
 
 
@@ -659,7 +988,7 @@ def type_commands(session: str, block_ids: "list[str]", panes: "list[Pane]") -> 
             }, session=session)
 
 
-def build(layout: "dict[str, list[Pane]]", repo: Path) -> str:
+def build(layout: "dict[str, list[Pane]]", label: str) -> str:
     """Build the whole workspace as one Rex session; return its id.
 
     One session.create call: Rex creates every window or none, so a failure
@@ -667,7 +996,7 @@ def build(layout: "dict[str, list[Pane]]", repo: Path) -> str:
     """
     plan_tabs = tabs(layout)
     created = rex_call("session.create", {
-        "label": repo.name,
+        "label": label,
         "initial_windows": [
             {"window_label": label, "layout": node} for label, node, _ in plan_tabs
         ],
@@ -780,12 +1109,12 @@ def open_workspaces() -> "list[Path]":
     return [
         repo for repo in sorted(DEV_ROOT.iterdir())
         if repo.is_dir() and repo.name in labels
-        and find_session(repo, state.get(str(repo), {}).get("session", ""))
+        and find_session(repo.name, state.get(str(repo), {}).get("session", ""))
     ]
 
 
-def find_session(repo: Path, session_id: str = "") -> str:
-    """Find this repo's open workspace: its session id, or "".
+def find_session(label: str, session_id: str = "") -> str:
+    """Find this workspace's session by its label (Target.label): its id, or "".
 
     The id recorded at open time wins while it still exists. Without one — a
     run that died before saving, or a deleted state file — a session labelled
@@ -800,7 +1129,7 @@ def find_session(repo: Path, session_id: str = "") -> str:
     if session_id and any(s["session_id"] == session_id for s in sessions):
         return session_id
     for s in sessions:
-        if s.get("label") != repo.name:
+        if s.get("label") != label:
             continue
         try:
             view = rex_call("session.view", {}, session=s["session_id"])
@@ -826,29 +1155,68 @@ def show_session(session: str) -> None:
               file=sys.stderr)
 
 
-def resume(session: str, repo: Path, layout: "dict[str, list[Pane]]") -> None:
+def server_block(session: str, label: str = "server") -> str:
+    """The block id of the pane labelled `label` in the session, or ""."""
+    try:
+        view = rex_call("session.view", {}, session=session)
+    except RexError:
+        return ""
+    for window in view.get("windows", []):
+        for layer in window.get("layers", []):
+            for block in layer.get("blocks", []):
+                if block.get("label") == label:
+                    return block["block_id"]
+    return ""
+
+
+def server_running(target: Target) -> bool:
+    """Is this workspace's dev server up?
+
+    Here, by working directory. On a host, by the tunnel: the server pane's
+    ssh holds localhost:PORT exactly as long as runserver runs (see
+    remote_command), so a taken port means the pane is busy.
+    """
+    if target.host:
+        return not port_free(target.port)
+    return bool(target.repo and repo_servers(target.repo))
+
+
+def resume(session: str, target: Target, layout: "dict[str, list[Pane]]") -> None:
     """Restart what --suspend stopped: the dev server, in its own pane.
 
     The pane is found by its label, and only typed into when no server of
     this repo is running — otherwise the text would go to runserver's stdin.
     The apps need nothing here: opening launches them as it always does.
     """
-    if not find_manage(repo) or repo_servers(repo):
+    if target.repo and not find_manage(target.repo):
+        return
+    if server_running(target):
         return
     server = layout["dev"][0]
+    block_id = server_block(session, server.label)
+    if block_id:
+        rex_call("com.superlogical.terminal.write", {
+            "block_id": block_id,
+            "args": {"data": server.command + "\n"},
+        }, session=session)
+
+
+def stop_remote_server(session: str) -> bool:
+    """Ctrl-C into a remote workspace's server pane: runserver stops, its ssh
+    and the tunnel end with it, and the pane is back at the local prompt for
+    resume() to retype the line. A process on the host is reached through its
+    own terminal rather than hunted for with pkill, which would need to know
+    the host's ps and could hit someone else's runserver."""
+    block_id = server_block(session)
+    if not block_id:
+        return False
     try:
-        view = rex_call("session.view", {}, session=session)
+        rex_call("com.superlogical.terminal.write", {
+            "block_id": block_id, "args": {"data": "\x03"},
+        }, session=session)
+        return True
     except RexError:
-        return
-    for window in view.get("windows", []):
-        for layer in window.get("layers", []):
-            for block in layer.get("blocks", []):
-                if block.get("label") == server.label:
-                    rex_call("com.superlogical.terminal.write", {
-                        "block_id": block["block_id"],
-                        "args": {"data": server.command + "\n"},
-                    }, session=session)
-                    return
+        return False
 
 
 def kill_session(session: str) -> bool:
@@ -862,53 +1230,70 @@ def kill_session(session: str) -> bool:
 # --------------------------------------------------------------------- main
 
 def main() -> None:
-    upgrade, repo, action = parse_args(sys.argv[1:])
+    upgrade, target, action, host, port = parse_args(sys.argv[1:])
 
     if action == "suspend":
-        close_workspace(repo or pick_open_workspace("suspend", False), kill=False)
+        close_workspace(target or pick_open_workspace("suspend", False), kill=False)
         return
     if action == "kill":
-        close_workspace(repo or pick_open_workspace("kill", True), kill=True)
+        close_workspace(target or pick_open_workspace("kill", True), kill=True)
         return
 
-    if upgrade:
-        print("Running brew upgrade...")
-        subprocess.run(["brew", "upgrade"])
+    # Neither --host nor --repo: ask where first. Only in a terminal — the
+    # Spotlight app always names its repo, and so stays local.
+    if not host and target is None and has_tty() and shutil.which("fzf"):
+        host = pick_host()
+    if host:
+        # Before the picker, which itself needs ssh to list the host's repos.
+        ssh_check(host)
+    if target is None:
+        target = pick_remote_repo(host, port) if host else Target.local(pick_repo())
 
-    if repo is None:
-        repo = pick_repo()
-    layout = plan(repo)
+    # After every question and check, not before: an upgrade takes minutes,
+    # and it once ran in full only for ssh to the host to fail at the end.
+    # It upgrades this machine only; the host's packages are its own.
+    if upgrade:
+        print("Running brew upgrade (this machine only)...")
+        subprocess.run(["brew", "upgrade"])
+    layout = plan_remote(target) if target.host else plan(target.repo)
 
     # Started before the workspace is built, not after: launching is instant
     # but these apps take seconds to draw a window, and they spend that time
-    # usefully while the workspace is being set up.
-    launched = start_desktop_apps(repo)
+    # usefully while the workspace is being set up. A remote workspace opens
+    # none: the companions open the repo, and the repo is not here.
+    launched = [] if target.host else start_desktop_apps(target.repo)
 
     ensure_rex()
 
     state = load_state()
-    entry = state.get(str(repo), {})
+    entry = state.get(target.key, {})
 
-    session = find_session(repo, entry.get("session", ""))
+    session = find_session(target.label, entry.get("session", ""))
     if session:
         try:
             restored = repair(session, layout)
         except (RexError, KeyError, StopIteration, json.JSONDecodeError) as error:
             restored = []
-            print(f"trmrdev: could not repair {repo.name} ({error})", file=sys.stderr)
+            print(f"trmrdev: could not repair {target.label} ({error})", file=sys.stderr)
         if restored:
             print(f"trmrdev: restored {', '.join(restored)}", file=sys.stderr)
         if entry.get("suspended"):
             # A server pane that repair just recreated already has its
             # runserver typed; resuming would type it a second time.
             if not {"the dev tab", "the server pane"} & set(restored):
-                resume(session, repo, layout)
-            print(f"trmrdev: resumed {repo.name}", file=sys.stderr)
+                resume(session, target, layout)
+            print(f"trmrdev: resumed {target.label}", file=sys.stderr)
         elif not restored:
-            print(f"trmrdev: {repo.name} workspace already up, raising it", file=sys.stderr)
+            print(f"trmrdev: {target.label} workspace already up, raising it", file=sys.stderr)
     else:
+        # The tunnel needs the port free here; ExitOnForwardFailure would
+        # stop it anyway, but in a pane, after the fact. Checked only for a
+        # new workspace: an open one's own tunnel is what holds the port.
+        if target.host and not port_free(target.port):
+            die(f"localhost:{target.port} is already taken here, so the tunnel "
+                f"cannot forward it — stop what holds it, or pass --port")
         try:
-            session = build(layout, repo)
+            session = build(layout, target.label)
         except (RexError, KeyError, IndexError, json.JSONDecodeError) as error:
             die(f"Rex refused to build the workspace: {error}")
 
@@ -921,8 +1306,12 @@ def main() -> None:
     # Keys from the Ghostty era name tabs that no longer exist.
     entry.pop("tabs", None)
     entry.pop("window", None)
+    if target.host:
+        # The port lives here, not in the key: suspend and kill rebuild the
+        # target from the key alone and need to know what to check.
+        entry["port"] = target.port
     entry["opened"] = entry.get("opened") or time.strftime("%Y-%m-%d %H:%M:%S")
-    state[str(repo)] = entry
+    state[target.key] = entry
     save_state(state)
 
     fullscreen_desktop_apps()
@@ -934,7 +1323,7 @@ def main() -> None:
 
 # ------------------------------------------------------- suspend and kill
 
-def close_workspace(repo: Path, kill: bool) -> None:
+def close_workspace(target: Target, kill: bool) -> None:
     """Suspend or kill one workspace, undoing only what opening it did.
 
     Both stop the repo's dev servers and quit the apps trmrdev launched, once
@@ -946,31 +1335,41 @@ def close_workspace(repo: Path, kill: bool) -> None:
     so and changes nothing.
     """
     state = load_state()
-    entry = state.get(str(repo))
+    entry = state.get(target.key)
     already_suspended = bool(entry and entry.get("suspended"))
+    if entry and target.host:
+        # The port it was opened with, not whatever --port says today.
+        target = Target.from_key(target.key, entry)
 
     # No record does not mean nothing is open: a run that died before saving
     # still left a real session. find_session falls back to the repo label.
-    session = find_session(repo, entry.get("session", "") if entry else "")
+    session = find_session(target.label, entry.get("session", "") if entry else "")
 
-    servers = repo_servers(repo)
-    for pid in servers:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+    servers: "list[int]" = []
+    if target.repo:
+        servers = repo_servers(target.repo)
+        for pid in servers:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+    elif session and server_running(target) and stop_remote_server(session):
+        # Reported as one server, like a local one: what ran was runserver
+        # on the host, and the tunnel went with it. Kill would end it anyway
+        # by hanging up the ssh, but asking first lets Django shut down.
+        servers = [0]
 
     session_closed = False
     if kill:
         # The whole session goes: every tab and pane in it, including any you
         # added — it is this repo's workspace, not a shared window.
         session_closed = bool(session) and kill_session(session)
-        state.pop(str(repo), None)
+        state.pop(target.key, None)
     elif session:
         entry = entry or {}
         entry["session"] = session
         entry["suspended"] = True
-        state[str(repo)] = entry
+        state[target.key] = entry
 
     # Apps are machine-wide but workspaces are not, so the last ACTIVE one out
     # turns the lights off; a suspended workspace needs no apps. When others
@@ -980,10 +1379,10 @@ def close_workspace(repo: Path, kill: bool) -> None:
     # trmrdev no longer manages (Slack), and that one is not ours to quit.
     managed = {name for name, _, _ in DESKTOP_APPS}
     ours = [n for n in (entry.get("launched", []) if entry else []) if n in managed]
-    if entry is not None and str(repo) in state:
-        state[str(repo)]["launched"] = []
+    if entry is not None and target.key in state:
+        state[target.key]["launched"] = []
     active = sorted(k for k, v in state.items()
-                    if k != str(repo) and not v.get("suspended"))
+                    if k != target.key and not v.get("suspended"))
     quit_names: list[str] = []
     if ours and not active:
         for name in ours:
@@ -992,7 +1391,7 @@ def close_workspace(repo: Path, kill: bool) -> None:
     elif ours:
         heir = state[active[0]]
         heir["launched"] = sorted(set(heir.get("launched", [])) | set(ours))
-        remaining = ", ".join(Path(k).name for k in active)
+        remaining = ", ".join(Target.from_key(k, state[k]).label for k in active)
         print(
             f"trmrdev: leaving {', '.join(ours)} open — still needed by {remaining}",
             file=sys.stderr,
@@ -1001,13 +1400,13 @@ def close_workspace(repo: Path, kill: bool) -> None:
     save_state(state)
 
     if kill and not (entry or session_closed or servers):
-        print(f"trmrdev: nothing open for {repo.name}", file=sys.stderr)
+        print(f"trmrdev: nothing open for {target.label}", file=sys.stderr)
         return
     if not kill and not session:
-        print(f"trmrdev: nothing open for {repo.name}", file=sys.stderr)
+        print(f"trmrdev: nothing open for {target.label}", file=sys.stderr)
         return
     if not kill and already_suspended and not (servers or quit_names):
-        print(f"trmrdev: {repo.name} is already suspended", file=sys.stderr)
+        print(f"trmrdev: {target.label} is already suspended", file=sys.stderr)
         return
 
     did = []
@@ -1018,22 +1417,24 @@ def close_workspace(repo: Path, kill: bool) -> None:
     if quit_names:
         did.append(", ".join(quit_names))
     verb = "killed" if kill else "suspended"
-    print(f"trmrdev: {verb} {repo.name} ({'; '.join(did) or 'state only'})",
+    print(f"trmrdev: {verb} {target.label} ({'; '.join(did) or 'state only'})",
           file=sys.stderr)
 
 
-def pick_open_workspace(prompt: str, include_suspended: bool) -> Path:
-    """Which workspace to act on, chosen from the ones actually open."""
+def pick_open_workspace(prompt: str, include_suspended: bool) -> Target:
+    """Which workspace to act on, chosen from the ones actually open, local
+    and remote alike (a remote one is listed by its key, host:name)."""
     state = load_state()
     keys = sorted(k for k, v in state.items()
                   if include_suspended or not v.get("suspended"))
     if not keys:
         die("no workspaces are open")
     if len(keys) == 1:
-        return Path(keys[0])
+        return Target.from_key(keys[0], state[keys[0]])
     if not has_tty() or not shutil.which("fzf"):
-        listing = "\n  ".join(Path(k).name for k in keys)
-        die(f"name the one to {prompt} with --repo. Open:\n  {listing}")
+        listing = "\n  ".join(Target.from_key(k, state[k]).label for k in keys)
+        die(f"name the one to {prompt} with --repo (and --host for a remote "
+            f"one). Open:\n  {listing}")
     picked = subprocess.run(
         ["fzf", f"--prompt={prompt} > "],
         input="\n".join(keys), capture_output=True, text=True,
@@ -1041,7 +1442,7 @@ def pick_open_workspace(prompt: str, include_suspended: bool) -> Path:
     chosen = picked.stdout.strip().splitlines()
     if picked.returncode != 0 or not chosen:
         sys.exit(0)
-    return Path(chosen[0])
+    return Target.from_key(chosen[0], state[chosen[0]])
 
 
 if __name__ == "__main__":

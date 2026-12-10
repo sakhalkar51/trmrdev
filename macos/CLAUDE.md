@@ -133,6 +133,37 @@ under fish, `activate.csh` under csh/tcsh, plain `activate` otherwise), `find_ma
 missing `manage.py` degrades the server pane to a plain shell rather than
 failing.
 
+### trmrdev.py: remote workspaces (--host)
+
+A `Target` is either a repo here (`Target.local`) or a repo by name on a
+host (`Target.remote`); `key` names it in the state file (path, or
+`host:name`) and `label` names its Rex session (`name`, or `name@host`).
+`plan_remote()` returns `plan()`'s exact shape — same tabs, panes and labels
+— with each pane's command an ssh line from `remote_command()`, so `build()`,
+`repair()` and `resume()` do not know the difference.
+
+- **`REMOTE_SCRIPT` is POSIX sh, one line, with no `'` and no `\`** — asserted
+  at import. ssh hands it to the host's login shell first (bash, zsh or
+  fish), and fish reads `\` and `'` as escapes even inside single quotes; the
+  client types it into a shell, where a newline would submit half of it. It
+  is tested through every client × server shell pairing; do the same after
+  changing it. **The omarchy launcher carries an identical copy** — change
+  both.
+- **The tunnel rides on the server pane's ssh** (`-L PORT:127.0.0.1:PORT`,
+  `ExitOnForwardFailure`). It lives exactly as long as runserver: so a taken
+  port here *is* "the server is running" (`server_running()`), and suspend
+  stops it with a Ctrl-C written to that pane (`stop_remote_server()`) rather
+  than a pkill on a host whose `ps` it does not know.
+- **A remote pane types `trmrdev.py --pane ROLE --host … --repo …`, not the
+  ssh line** (`remote_command()`), and that execs `remote_argv()`. Pane lines
+  are typed before the shell reads them, into the tty's canonical buffer,
+  which macOS caps at 1024 bytes (`MAX_CANON`); the ssh line is ~1070, and
+  the first run left the server pane in an open quote. Keep typed lines short.
+- **`ssh_check()` runs BatchMode first** and dies with the fix: every pane
+  opens its own ssh at once, so a password prompt would appear five times.
+- A new remote workspace refuses to build if localhost:PORT is taken; an
+  open one is not checked, since its own tunnel holds the port.
+
 ### Idempotency is the invariant everywhere
 
 Every write in this repo is designed to be re-runnable, and several of the

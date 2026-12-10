@@ -31,6 +31,12 @@ formula ripgrep                  LazyVim's grep picker
 formula lazygit                  the git UI LazyVim binds to <leader>gg
 formula node                     markdown-preview's build, and html/cssls
 
+# -- remote workspaces (trmrdev --host): the network the ssh panes cross.
+# The CLI and daemon only, no menu-bar app. Starting its service needs sudo
+# and logging in needs a browser, so `make install` prints those two steps
+# instead of running them; `make check` notes whether it is up.
+formula tailscale                the tailnet trmrdev --host reaches its host over
+
 # -- the applications the workspace opens
 # (Rex, the terminal the workspace is built in, has no Homebrew cask: it is
 # installed by hand, and `make check` probes /Applications/Rex.app for it.)

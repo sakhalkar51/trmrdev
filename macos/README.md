@@ -107,6 +107,47 @@ Either way, an app you already had open is not trmrdev's to close, and the
 ones it did start stay put while any other *active* workspace still needs
 them; a suspended workspace needs none.
 
+## Remote workspaces
+
+```sh
+trmrdev -nu --host maitreyas-mac-mini --repo eninesites
+trmrdev -nu --host maitreyas-mac-mini          # pick from the host's repos
+trmrdev -nu                                    # pick where first, then the repo
+trmrdev -s --host maitreyas-mac-mini --repo eninesites   # suspend; -k to kill
+```
+
+The same three tabs, but the repo is on another machine — a Mac or a Linux
+box — and every pane is an `ssh -t` into it: claude, runserver, gitui, the
+shell and nvim all run there, in the repo's venv. The repo is found by name
+in `~/dev` or `~/Work` on the host. The server pane's ssh also forwards the
+dev port, so **http://localhost:8000 here is runserver there**; `--port`
+picks another. The tunnel lives exactly as long as the server: Ctrl-C in the
+server pane stops both, and suspend/resume stop and restart both.
+
+With neither `--host` nor `--repo`, trmrdev asks where first: `local`
+(this machine), the hosts that have connected before, and the online peers
+of the current tailnet. Type a name that matches none and press Enter to
+connect to a new host; it is remembered (`~/.local/state/trmrdev/hosts.json`)
+once ssh to it works. `--repo` alone always means this machine, and the
+Spotlight app always names its repo, so it never asks.
+
+The Rex session is labelled `<repo>@<host>`, so it never collides with a
+local checkout of the same repo. Remote workspaces are not listed by
+`--list-open`, so the Spotlight app does not show them; `-s` and `-k`
+without `--repo` do.
+
+Once per pair of machines:
+
+1. **Tailscale up on both**, on the same tailnet. `make install` installs
+   the CLI here and prints the two `sudo` steps it cannot run.
+2. **SSH on the host**: Remote Login (System Settings → General → Sharing) on
+   a Mac, `sudo systemctl enable --now sshd` on Linux.
+3. **Key login**: `ssh-copy-id <host>`. trmrdev refuses to start without it —
+   every pane opens its own ssh, and five password prompts at once are not a
+   workspace.
+4. **The tools on the host**: claude, gitui and nvim. Running this repo's
+   `make install` there (macOS or omarchy) installs them.
+
 ## Things you must do by hand
 
 None can be scripted, and the workspace is degraded without them.
