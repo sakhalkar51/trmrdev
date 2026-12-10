@@ -178,9 +178,31 @@ def parse_args(argv: list[str]) -> "tuple[bool, Target | None, str, str, int]":
         "--list-open",
         dest="list_open",
         action="store_true",
-        help="print each repo whose workspace is open in Rex as "
-        "'<name><TAB>open' or '<name><TAB>suspended', and exit. The "
-        "Spotlight app reads this to mark them.",
+        help="print each workspace open in Rex as '<name><TAB>open' or "
+        "'<name><TAB>suspended', and exit; a remote one is named "
+        "<repo>@<host>. The Spotlight app reads this to mark them.",
+    )
+    # The app's Where? list and a host's repo list. Machine-readable, for
+    # the app; the terminal has the fzf pickers instead.
+    parser.add_argument(
+        "--list-hosts", dest="list_hosts", action="store_true",
+        help="print each known host as '<host><TAB><used>,<online>' (each "
+        "yes or no), and exit",
+    )
+    parser.add_argument(
+        "--list-repos", dest="list_repos", action="store_true",
+        help="with --host, print the host's repos, one per line, and exit; "
+        "fails with the fix if ssh to it needs a password",
+    )
+    parser.add_argument(
+        "--cached", action="store_true",
+        help="with --list-repos, print the list as last fetched, without "
+        "ssh (empty if never fetched)",
+    )
+    parser.add_argument(
+        "--this-host", dest="this_host", action="store_true",
+        help="print this machine's host name (its MagicDNS name when "
+        "Tailscale is up) and exit",
     )
 
     args = parser.parse_args(argv)
@@ -190,6 +212,35 @@ def parse_args(argv: list[str]) -> "tuple[bool, Target | None, str, str, int]":
         for repo in open_workspaces():
             suspended = state.get(str(repo), {}).get("suspended")
             print(f"{repo.name}\t{'suspended' if suspended else 'open'}")
+        # Remote ones from the state file, but only while Rex still has
+        # them: "open" means what --suspend and --kill would find.
+        for key, entry in sorted(state.items()):
+            if key.startswith("/"):
+                continue
+            target = Target.from_key(key, entry)
+            if find_session(target.label, entry.get("session", "")):
+                print(f"{target.label}\t{'suspended' if entry.get('suspended') else 'open'}")
+        sys.exit(0)
+
+    if args.list_hosts:
+        for host, used, online in known_hosts():
+            print(f"{host}\t{'yes' if used else 'no'},{'yes' if online else 'no'}")
+        sys.exit(0)
+
+    if args.this_host:
+        print(this_host())
+        sys.exit(0)
+
+    if args.list_repos:
+        if not args.host or not HOST_RE.fullmatch(args.host):
+            die("--list-repos needs --host HOST")
+        if args.cached:
+            print("\n".join(cached_repos(args.host)))
+            sys.exit(0)
+        # ssh_check first: its failure names the fix, and its success is
+        # what remembers a host typed into the app's Add Host.
+        ssh_check(args.host)
+        print("\n".join(remote_repos(args.host)))
         sys.exit(0)
 
     if args.host and not HOST_RE.fullmatch(args.host):
@@ -582,22 +633,28 @@ def tailnet_peers() -> "list[str]":
 LOCAL_CHOICE = "local"
 
 
-def pick_host() -> str:
-    """Where to open: "" for this machine, else a host.
-
-    Offers this machine, the hosts used before (and any with an open
-    workspace), and the tailnet's online peers. A name typed that matches
-    none of them is taken as a new host: --print-query hands back the query,
-    and fzf exits 1 when Enter is pressed on no match.
-    """
+def known_hosts() -> "list[tuple[str, bool, bool]]":
+    """(host, used before, online on the tailnet), sorted by name: the hosts
+    used before (and any with an open workspace), and the tailnet's online
+    peers. What both the fzf picker and the app's Where? list offer."""
     used = set(load_hosts())
     used |= {Target.from_key(k, v).host for k, v in load_state().items()
              if not k.startswith("/")}
     online = set(tailnet_peers())
+    return [(h, h in used, h in online) for h in sorted(used | online)]
+
+
+def pick_host() -> str:
+    """Where to open: "" for this machine, else a host.
+
+    Offers this machine and known_hosts(). A name typed that matches none of
+    them is taken as a new host: --print-query hands back the query, and fzf
+    exits 1 when Enter is pressed on no match.
+    """
     rows = [f"{LOCAL_CHOICE}\tthis machine"]
-    for host in sorted(used | online):
-        notes = [n for n, yes in (("used before", host in used),
-                                  ("online on the tailnet", host in online)) if yes]
+    for host, used, online in known_hosts():
+        notes = [n for n, yes in (("used before", used),
+                                  ("online on the tailnet", online)) if yes]
         rows.append(f"{host}\t{', '.join(notes)}")
     picked = subprocess.run(
         ["fzf", "--prompt=trmrdev where > ", "--print-query",
@@ -628,12 +685,57 @@ def port_free(port: int) -> bool:
             return False
 
 
-def pick_remote_repo(host: str, port: int) -> Target:
+# Each host's repo list as last fetched, so Spotlight can suggest a host's
+# repos at once instead of waiting on ssh; the app refreshes it behind.
+REPOS_CACHE = Path.home() / ".local/state/trmrdev/repos.json"
+
+
+def cached_repos(host: str) -> "list[str]":
+    try:
+        names = json.loads(REPOS_CACHE.read_text()).get(host, [])
+    except (FileNotFoundError, json.JSONDecodeError, AttributeError):
+        return []
+    return [n for n in names if isinstance(n, str) and NAME_RE.fullmatch(n)]
+
+
+def remote_repos(host: str) -> "list[str]":
     listed = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", host, f"sh -c {shlex.quote(REMOTE_LIST)}"],
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host,
+         f"sh -c {shlex.quote(REMOTE_LIST)}"],
         capture_output=True, text=True, stdin=subprocess.DEVNULL,
     )
     names = sorted({n for n in listed.stdout.split() if NAME_RE.fullmatch(n)})
+    if listed.returncode == 0:
+        try:
+            cache = json.loads(REPOS_CACHE.read_text())
+            if not isinstance(cache, dict):
+                cache = {}
+        except (FileNotFoundError, json.JSONDecodeError):
+            cache = {}
+        cache[host] = names
+        REPOS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        REPOS_CACHE.write_text(json.dumps(cache, indent=1, sort_keys=True))
+    return names
+
+
+def this_host() -> str:
+    """This machine's own host name, as other machines would name it: its
+    MagicDNS name when Tailscale is up (what `ssh` from a peer resolves),
+    else its local host name. Spotlight offers it as the "local" host."""
+    try:
+        done = subprocess.run(["tailscale", "status", "--json"],
+                              capture_output=True, text=True, timeout=5)
+        name = (json.loads(done.stdout).get("Self", {}).get("DNSName") or "").split(".", 1)[0]
+        if done.returncode == 0 and HOST_RE.fullmatch(name):
+            return name
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, AttributeError):
+        pass
+    done = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True)
+    return (done.stdout.strip() or socket.gethostname().split(".", 1)[0]).lower()
+
+
+def pick_remote_repo(host: str, port: int) -> Target:
+    names = remote_repos(host)
     if not names:
         die(f"no repos in ~/dev or ~/Work on {host} — name one with --repo")
     if not has_tty() or not shutil.which("fzf"):
